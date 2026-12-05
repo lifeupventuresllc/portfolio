@@ -11,6 +11,16 @@ const nextConfig = {
       {
         source: '/:path*',
         has: [{ type: 'host', value: 'asaluke.io' }],
+        // Link-preview readers (iMessage, Instagram/Facebook, WhatsApp, X, etc.)
+        // skip the redirect so a plain "asaluke.io" link shows the big thumbnail.
+        // People still go to www, so sign-ins keep working.
+        missing: [
+          {
+            type: 'header',
+            key: 'user-agent',
+            value: '.*(facebookexternalhit|Facebot|Twitterbot|WhatsApp|Slackbot|LinkedInBot|TelegramBot|Discordbot|Pinterest|SkypeUriPreview|redditbot|Snapchat|Embedly|vkShare|Iframely).*',
+          },
+        ],
         destination: 'https://www.asaluke.io/:path*',
         permanent: true,
       },
