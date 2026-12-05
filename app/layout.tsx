@@ -53,11 +53,11 @@ export const metadata: Metadata = {
     default: 'LYFE UP FITNESS',
     template: '%s | Asa Luke',
   },
-  description: 'Custom workouts, done-for-you meals, and daily coaching — the app that decides for you. Life-Up Fitness by Asa Luke.',
+  description: 'Workouts and meals, done for you. Lyfe Up Fitness by Asa Luke.',
   keywords: ['fitness coaching', 'workout app', 'meal plan app', 'personal training', 'weight loss app', 'Life-Up Fitness', 'Asa Luke', 'Los Angeles'],
   openGraph: {
     title: 'LYFE UP FITNESS',
-    description: 'Custom workouts, done-for-you meals, and daily coaching — the app that decides for you.',
+    description: 'Workouts and meals, done for you.',
     url: 'https://www.asaluke.io',
     siteName: 'Asa Luke',
     type: 'website',
@@ -66,7 +66,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'LYFE UP FITNESS',
-    description: 'Custom workouts, done-for-you meals, and daily coaching — the app that decides for you.',
+    description: 'Workouts and meals, done for you.',
   },
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'LYFE UP FITNESS', statusBarStyle: 'black-translucent' },
