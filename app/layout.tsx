@@ -62,9 +62,11 @@ export const metadata: Metadata = {
     siteName: 'Asa Luke',
     type: 'website',
     locale: 'en_US',
+    images: [{ url: '/og-image.jpg', width: 1200, height: 630, alt: 'Lyfe Up Fitness: a woman in workout clothes standing in a gym. Your workouts + meals, decided for you.' }],
   },
   twitter: {
     card: 'summary_large_image',
+    images: [{ url: '/og-image.jpg', width: 1200, height: 630, alt: 'Lyfe Up Fitness: a woman in workout clothes standing in a gym. Your workouts + meals, decided for you.' }],
     title: 'LYFE UP FITNESS',
     description: 'Workouts and meals, done for you.',
   },
