@@ -169,6 +169,8 @@ export async function middleware(request: NextRequest) {
     // anonymous session the same way these two have.
     if (pathname === '/plan/today' || pathname === '/plan') {
       const tryUrl = new URL('/try', request.url)
+      // Keep the link tag (?src=ig) so /admin/users knows where she came from.
+      request.nextUrl.searchParams.forEach((v, k) => tryUrl.searchParams.set(k, v))
       tryUrl.searchParams.set('to', pathname)
       return NextResponse.redirect(tryUrl)
     }

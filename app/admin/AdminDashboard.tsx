@@ -518,6 +518,12 @@ export default function AdminDashboard({ userRole }: { userRole: string }) {
             👥 Users
           </a>
           <a
+            href="/admin/users"
+            className="px-4 py-2 bg-gold text-obsidian rounded-lg text-sm font-semibold hover:bg-gold/90 whitespace-nowrap"
+          >
+            📈 Daily Users
+          </a>
+          <a
             href="/admin/daily-10"
             className="px-4 py-2 bg-charcoal border border-gold/50 text-gold rounded-lg text-sm font-semibold hover:bg-gold/10 whitespace-nowrap"
           >

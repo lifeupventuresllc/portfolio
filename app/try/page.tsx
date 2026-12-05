@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { captureSource } from '@/lib/traffic-source'
 
 // The single anonymous-entry choke point every marketing CTA and homepage
 // feature card routes through (app/page.tsx, app/challenge/page.tsx) —
@@ -19,6 +20,8 @@ function TryInner() {
   const supabase = useMemo(() => createClient(), [])
 
   useEffect(() => {
+    // Remember the link tag (?src=ig) before we hop to /plan and lose the URL.
+    captureSource()
     const to = searchParams.get('to') || '/plan'
     let cancelled = false
 
