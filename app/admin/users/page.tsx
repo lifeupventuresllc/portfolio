@@ -134,7 +134,7 @@ export default async function DailyUsersPage() {
 
         <p style={{ color: DIM, fontSize: 12, lineHeight: 1.6, marginTop: 24 }}>
           A person counts once a day, only after they tap something. Bots and link previews don&apos;t count. Your coach accounts don&apos;t count.
-          <br />Tag your links so they show up here: <span style={{ fontFamily: MONO, color: INK }}>asaluke.io/try?src=ig</span>
+          <br />Instagram, TikTok, Facebook and Google show up on their own. Optional: add a tag to split up texts, e.g. <span style={{ fontFamily: MONO, color: INK }}>asaluke.io/?src=text</span>
         </p>
       </div>
     </div>

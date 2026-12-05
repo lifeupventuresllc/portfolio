@@ -49,6 +49,6 @@ const NAMES: Record<string, string> = {
   google: 'Google', x: 'X / Twitter',
 }
 export function sourceName(src: string | null): string {
-  if (!src) return 'No tag'
+  if (!src) return 'Direct (text, DM, typed in)'
   return NAMES[src] || src
 }
