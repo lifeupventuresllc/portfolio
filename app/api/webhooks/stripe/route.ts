@@ -36,6 +36,16 @@ export async function POST(request: NextRequest) {
         const userId = session.metadata?.userId
         const productId = session.metadata?.productId
 
+        // ---- $10.99/month app plan after the 3-day free trial (lib/access.ts) ----
+        if (session.metadata?.type === 'app_subscription' && userId) {
+          await supabase.from('profiles').update({
+            app_sub_status: 'active',
+            app_sub_id: session.subscription as string,
+            stripe_customer_id: session.customer as string,
+          }).eq('id', userId)
+          break
+        }
+
         // ---- Fitness subscription tiers (app/challenge/inner_circle, $10/$20/$50 mo) ----
         // Guest-friendly, keyed by email, same account-linking pattern as the legacy
         // one-time challenge flow below — but idempotent on stripe_subscription_id
@@ -317,6 +327,10 @@ export async function POST(request: NextRequest) {
         // Keeps challenge_enrollments.tier in sync if a fitness subscription's price
         // changes for any reason (manual upgrade, the tier-downgrade cron, etc).
         const sub = event.data.object as Stripe.Subscription
+        if (sub.metadata?.type === 'app_subscription') {
+          await supabase.from('profiles').update({ app_sub_status: sub.status }).eq('app_sub_id', sub.id)
+          break
+        }
         if (sub.metadata?.type !== 'fitness_subscription') break
         const priceId = sub.items.data[0]?.price?.id
         if (!priceId) break
@@ -352,6 +366,10 @@ export async function POST(request: NextRequest) {
 
       case 'customer.subscription.deleted': {
         const sub = event.data.object as Stripe.Subscription
+        if (sub.metadata?.type === 'app_subscription') {
+          await supabase.from('profiles').update({ app_sub_status: 'canceled' }).eq('app_sub_id', sub.id)
+          break
+        }
         if (sub.metadata?.type !== 'fitness_subscription') break
         await supabase
           .from('challenge_enrollments')
