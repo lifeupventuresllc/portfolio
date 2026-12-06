@@ -24,13 +24,14 @@ export async function GET(req: NextRequest) {
   // ---- 1. publish ----
   const started = Date.now()
   // A run that timed out mid-publish leaves rows in 'publishing' — give them back.
-  await svc.from('scheduled_posts').update({ status: 'scheduled' }).eq('status', 'publishing').not('account', 'is', null).lt('scheduled_at', new Date(now.getTime() - 20 * 60000).toISOString())
+  // Mark failed (not re-queued): Instagram may already have published it, and a repeat post is worse than a missed one.
+  await svc.from('scheduled_posts').update({ status: 'failed', error_message: 'Timed out while posting — check Instagram; re-add if it is not there' }).eq('status', 'publishing').not('account', 'is', null).lt('claimed_at', new Date(now.getTime() - 20 * 60000).toISOString())
   const { data: due } = await svc.from('scheduled_posts').select('*').eq('status', 'scheduled').not('account', 'is', null).lte('scheduled_at', now.toISOString()).order('scheduled_at').limit(10)
   const { data: accts } = await svc.from('social_accounts').select('*').eq('platform', 'instagram').eq('active', true).eq('api', 'instagram')
   const byHandle = new Map((accts || []).map((a) => [String(a.handle), a]))
   const published: string[] = [], failed: string[] = []
   for (const post of due || []) {
-    if (Date.now() - started > 180e3) break // leave time to finish; the rest go next run
+    if (Date.now() - started > 150e3) break // leave time to finish; the rest go next run
     const acct = byHandle.get(String(post.account))
     if (!acct) continue // not connected yet: keep it waiting, it posts once connected
     // Way past its time (account was offline)? Move it to the next open slot instead of dumping a backlog.
@@ -42,7 +43,7 @@ export async function GET(req: NextRequest) {
       continue
     }
     if (!post.media_url) { await svc.from('scheduled_posts').update({ status: 'failed', error_message: 'no photo or video' }).eq('id', post.id); failed.push(post.id); continue }
-    const { data: claimed } = await svc.from('scheduled_posts').update({ status: 'publishing' }).eq('id', post.id).eq('status', 'scheduled').select('id')
+    const { data: claimed } = await svc.from('scheduled_posts').update({ status: 'publishing', claimed_at: new Date().toISOString() }).eq('id', post.id).eq('status', 'scheduled').select('id')
     if (!claimed?.length) continue
     const caption = post.hashtags ? `${post.caption || ''}\n\n${post.hashtags}` : (post.caption || '')
     const r = await igPublish({ token: acct.access_token, userId: acct.ig_user_id, kind: (post.ig_kind || 'reel') as IgKind, mediaUrl: post.media_url, mediaType: post.media_type, caption })

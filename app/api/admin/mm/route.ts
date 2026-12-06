@@ -30,7 +30,7 @@ const STATUSES = ['new', 'contacted', 'replied', 'link_sent', 'signed_up', 'acti
 async function fetchAll(svc: Svc, table: string, cols: string, f: (q: any) => any) {
   const out: Record<string, string | null>[] = []
   for (let from = 0; from < 50000; from += 1000) {
-    const { data, error } = await f(svc.from(table).select(cols)).range(from, from + 999)
+    const { data, error } = await f(svc.from(table).select(cols)).order('id').range(from, from + 999)
     if (error || !data?.length) break
     out.push(...data)
     if (data.length < 1000) break
@@ -68,8 +68,9 @@ export async function GET(req: NextRequest) {
       return [st, count || 0] as const
     })).then((rows) => ({ data: rows })),
   ])
-  const { data: openers } = await svc.from('mm_leads').select('*').eq('account', account).eq('step', 'opener').lte('due_at', now.toISOString())
-    .order('temperature', { ascending: false }).order('created_at').limit(Math.max(10, s.warm_cap + s.cold_cap + 10))
+  const openerQ = (t: 'warm' | 'cold', n: number) => svc.from('mm_leads').select('*').eq('account', account).eq('step', 'opener').eq('temperature', t).lte('due_at', now.toISOString()).order('created_at').limit(Math.max(1, n))
+  const [{ data: warmO }, { data: coldO }] = await Promise.all([openerQ('warm', s.warm_cap), openerQ('cold', s.cold_cap)])
+  const openers = [...(warmO || []), ...(coldO || [])]
 
   const sentToday = (todayEv || []).filter((e) => e.kind === 'sent')
   const coldSent = sentToday.filter((e) => e.step === 'opener' && e.temperature === 'cold').length

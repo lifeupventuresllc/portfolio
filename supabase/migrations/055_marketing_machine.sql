@@ -47,6 +47,7 @@ ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS account TEXT;      -- 'lyfe
 ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS ig_kind TEXT;      -- 'reel' | 'story' | 'feed'
 ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS pillar TEXT;       -- workout | meal | myth | result | bts
 ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS keyword TEXT;      -- READY | MEALS | WORKOUT
+ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ; -- when a run started posting it
 CREATE INDEX IF NOT EXISTS idx_scheduled_posts_due ON scheduled_posts(status, scheduled_at);
 
 -- ---------- social accounts: more than one Instagram ----------
@@ -109,6 +110,9 @@ CREATE TABLE IF NOT EXISTS mm_settings (
   resumed_at TIMESTAMPTZ,                     -- Asa turned cold back on; auto-pause only looks after this
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE mm_settings ADD COLUMN IF NOT EXISTS cap_manual BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE mm_settings ADD COLUMN IF NOT EXISTS cap_grown_on DATE;
+ALTER TABLE mm_settings ADD COLUMN IF NOT EXISTS resumed_at TIMESTAMPTZ;
 INSERT INTO mm_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 ALTER TABLE mm_settings ENABLE ROW LEVEL SECURITY;
 

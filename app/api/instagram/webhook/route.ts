@@ -45,10 +45,10 @@ async function settingsOf(svc: Svc): Promise<Settings> {
 }
 
 async function upsertLead(svc: Svc, account: string, handle: string, source: string, context: string | null) {
+  const { data: blocked } = await svc.from('mm_leads').select('id').eq('handle', handle).eq('status', 'dnc').limit(1)
+  if (blocked?.length) return null // said stop on either account → never again
   const { data: existing } = await svc.from('mm_leads').select('*').eq('account', account).eq('handle', handle).maybeSingle()
   if (existing) return existing
-  const { data: blocked } = await svc.from('mm_leads').select('id').eq('handle', handle).eq('status', 'dnc').limit(1)
-  if (blocked?.length) return null // said stop on the other account
   const { data } = await svc.from('mm_leads').insert({ account, handle, temperature: 'warm', source, context, opener_key: source === 'comment' ? 'pb_like' : 'asa_follower', status: 'new', step: null, due_at: null }).select('*').single()
   return data
 }
