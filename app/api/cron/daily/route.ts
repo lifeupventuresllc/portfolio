@@ -228,6 +228,7 @@ export async function GET(request: NextRequest) {
 
   for (const post of duePosts || []) {
     if (!post.media_url) continue
+    if (post.account) continue // Marketing Machine posts publish from /api/cron/machine
 
     await supabase.from('scheduled_posts').update({ status: 'publishing' }).eq('id', post.id)
 

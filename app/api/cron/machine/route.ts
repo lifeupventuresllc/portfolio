@@ -1,0 +1,74 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createServiceClient } from '@/lib/supabase/server'
+import { igPublish, igRefresh, type IgKind } from '@/lib/mm/instagram'
+import { coldCapFor, laDay, shouldPauseCold } from '@/lib/mm/engine'
+import { nextOpenSlot } from '@/lib/mm/content'
+
+export const dynamic = 'force-dynamic'
+export const maxDuration = 300
+
+// Marketing Machine heartbeat — called hourly by Supabase pg_cron (Vercel's own
+// crons only run once a day on this plan). Safe to call any time; idempotent.
+// 1) publish due reels/stories/feed posts per Instagram account
+// 2) keep Instagram tokens fresh (they die after 60 days)
+// 3) cold outreach safety: auto-pause on bad replies, grow the daily cap slowly
+export async function GET(req: NextRequest) {
+  if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const svc = createServiceClient()
+  const now = new Date()
+  const out: Record<string, unknown> = { at: now.toISOString() }
+
+  const { data: settings, error: setErr } = await svc.from('mm_settings').select('*').eq('id', 1).maybeSingle()
+  if (setErr || !settings) return NextResponse.json({ ...out, ready: false, note: 'Run SQL 055 first.' })
+
+  // ---- 1. publish ----
+  const { data: due } = await svc.from('scheduled_posts').select('*').eq('status', 'scheduled').not('account', 'is', null).lte('scheduled_at', now.toISOString()).order('scheduled_at').limit(10)
+  const { data: accts } = await svc.from('social_accounts').select('*').eq('platform', 'instagram').eq('active', true).eq('api', 'instagram')
+  const byHandle = new Map((accts || []).map((a) => [String(a.handle), a]))
+  const published: string[] = [], failed: string[] = []
+  for (const post of due || []) {
+    const acct = byHandle.get(String(post.account))
+    if (!acct) continue // not connected yet: keep it waiting, it posts once connected
+    // Way past its time (account was offline)? Move it to the next open slot instead of dumping a backlog.
+    if (now.getTime() - Date.parse(post.scheduled_at) > 3 * 3600e3) {
+      const kinds = post.ig_kind === 'story' ? ['story'] : ['reel', 'feed']
+      const { data: taken } = await svc.from('scheduled_posts').select('scheduled_at').eq('account', post.account).in('ig_kind', kinds).in('status', ['scheduled', 'publishing', 'published']).gte('scheduled_at', now.toISOString())
+      const at = nextOpenSlot((post.ig_kind || 'reel') as 'reel' | 'feed' | 'story', (taken || []).map((t) => new Date(t.scheduled_at)), now)
+      await svc.from('scheduled_posts').update({ scheduled_at: at.toISOString() }).eq('id', post.id)
+      continue
+    }
+    if (!post.media_url) { await svc.from('scheduled_posts').update({ status: 'failed', error_message: 'no photo or video' }).eq('id', post.id); failed.push(post.id); continue }
+    const { data: claimed } = await svc.from('scheduled_posts').update({ status: 'publishing' }).eq('id', post.id).eq('status', 'scheduled').select('id')
+    if (!claimed?.length) continue
+    const caption = post.hashtags ? `${post.caption || ''}\n\n${post.hashtags}` : (post.caption || '')
+    const r = await igPublish({ token: acct.access_token, userId: acct.ig_user_id, kind: (post.ig_kind || 'reel') as IgKind, mediaUrl: post.media_url, mediaType: post.media_type, caption })
+    if ('id' in r) { await svc.from('scheduled_posts').update({ status: 'published', published_at: new Date().toISOString(), published_id: r.id, error_message: null }).eq('id', post.id); published.push(post.id) }
+    else { await svc.from('scheduled_posts').update({ status: 'failed', error_message: r.error.slice(0, 500) }).eq('id', post.id); failed.push(post.id) }
+  }
+  out.published = published.length; out.failed = failed.length
+
+  // ---- 2. refresh tokens that expire within 10 days ----
+  let refreshed = 0
+  for (const a of accts || []) {
+    if (a.token_expires_at && Date.parse(a.token_expires_at) - now.getTime() < 10 * 864e5) {
+      const r = await igRefresh(a.access_token)
+      if (r) { await svc.from('social_accounts').update({ access_token: r.token, token_expires_at: r.expiresAt }).eq('id', a.id); refreshed++ }
+    }
+  }
+  out.refreshed = refreshed
+
+  // ---- 3. cold outreach safety ----
+  const since3d = new Date(now.getTime() - 3 * 864e5).toISOString()
+  const { data: ev } = await svc.from('mm_events').select('kind, step, temperature').eq('temperature', 'cold').gte('created_at', since3d).limit(5000)
+  const sent3d = (ev || []).filter((e) => e.kind === 'sent' && e.step === 'opener').length
+  const replies3d = (ev || []).filter((e) => e.kind === 'reply').length
+  const patch: Record<string, unknown> = {}
+  if (!settings.cold_paused && shouldPauseCold(sent3d, replies3d)) { patch.cold_paused = true; patch.pause_reason = `Replies dropped: ${replies3d} of ${sent3d} in 3 days` }
+  const rate = sent3d ? replies3d / sent3d : null
+  const cap = coldCapFor(String(settings.started_on), laDay(now), rate)
+  if (cap > settings.cold_cap) patch.cold_cap = cap   // only grows on its own; Asa can lower it
+  if (Object.keys(patch).length) { patch.updated_at = now.toISOString(); await svc.from('mm_settings').update(patch).eq('id', 1) }
+  out.cold = { sent3d, replies3d, cap: patch.cold_cap ?? settings.cold_cap, paused: patch.cold_paused ?? settings.cold_paused }
+
+  return NextResponse.json(out)
+}
