@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { createServiceClient } from '@/lib/supabase/server'
+import { verifyAdmin } from '@/lib/admin-auth'
 
 function makeSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  )
+  return createServiceClient()
 }
 let _supabase: ReturnType<typeof makeSupabase> | null = null
 function supabase() {
@@ -14,6 +12,7 @@ function supabase() {
 
 // GET: List scheduled posts
 export async function GET(req: NextRequest) {
+  if (!(await verifyAdmin())) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const status = req.nextUrl.searchParams.get('status') || 'all'
 
   let query = supabase()
@@ -26,12 +25,13 @@ export async function GET(req: NextRequest) {
   }
 
   const { data, error } = await query.limit(100)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'Something went wrong' }, { status: 500 })
   return NextResponse.json({ posts: data })
 }
 
 // POST: Schedule a new post
 export async function POST(req: NextRequest) {
+  if (!(await verifyAdmin())) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const body = await req.json()
   const { platform, content_type, caption, hashtags, media_url, scheduled_at, planner_day } = body
 
@@ -54,12 +54,13 @@ export async function POST(req: NextRequest) {
     .select()
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'Something went wrong' }, { status: 500 })
   return NextResponse.json({ post: data })
 }
 
 // PATCH: Update a scheduled post
 export async function PATCH(req: NextRequest) {
+  if (!(await verifyAdmin())) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const body = await req.json()
   const { id, ...updates } = body
 
@@ -72,12 +73,13 @@ export async function PATCH(req: NextRequest) {
     .select()
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'Something went wrong' }, { status: 500 })
   return NextResponse.json({ post: data })
 }
 
 // DELETE: Remove a scheduled post
 export async function DELETE(req: NextRequest) {
+  if (!(await verifyAdmin())) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const { id } = await req.json()
 
   const { error } = await supabase()
@@ -85,6 +87,6 @@ export async function DELETE(req: NextRequest) {
     .delete()
     .eq('id', id)
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'Something went wrong' }, { status: 500 })
   return NextResponse.json({ ok: true })
 }

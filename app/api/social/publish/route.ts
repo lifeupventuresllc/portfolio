@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { createServiceClient } from '@/lib/supabase/server'
+import { verifyAdmin } from '@/lib/admin-auth'
 import { publishToInstagram, publishToTikTok } from '@/lib/social'
 
 function makeSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  )
+  return createServiceClient()
 }
 let _supabase: ReturnType<typeof makeSupabase> | null = null
 function supabase() {
@@ -15,6 +13,7 @@ function supabase() {
 
 // POST: Publish a scheduled post now (or called by cron)
 export async function POST(req: NextRequest) {
+  if (!(await verifyAdmin())) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const { postId } = await req.json()
 
   // Get the scheduled post

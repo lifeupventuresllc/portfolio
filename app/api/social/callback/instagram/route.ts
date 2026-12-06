@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { createServiceClient } from '@/lib/supabase/server'
+import { verifyAdmin } from '@/lib/admin-auth'
 import { exchangeInstagramCode } from '@/lib/social'
 
 function makeSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  )
+  return createServiceClient()
 }
 let _supabase: ReturnType<typeof makeSupabase> | null = null
 function supabase() {
@@ -14,6 +12,7 @@ function supabase() {
 }
 
 export async function GET(req: NextRequest) {
+  if (!(await verifyAdmin())) return NextResponse.redirect(`${process.env.NEXT_PUBLIC_APP_URL}/login?redirect=/admin`)
   const code = req.nextUrl.searchParams.get('code')
   const error = req.nextUrl.searchParams.get('error')
 
