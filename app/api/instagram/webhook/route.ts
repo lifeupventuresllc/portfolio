@@ -47,12 +47,14 @@ async function settingsOf(svc: Svc): Promise<Settings> {
 async function upsertLead(svc: Svc, account: string, handle: string, source: string, context: string | null) {
   const { data: existing } = await svc.from('mm_leads').select('*').eq('account', account).eq('handle', handle).maybeSingle()
   if (existing) return existing
+  const { data: blocked } = await svc.from('mm_leads').select('id').eq('handle', handle).eq('status', 'dnc').limit(1)
+  if (blocked?.length) return null // said stop on the other account
   const { data } = await svc.from('mm_leads').insert({ account, handle, temperature: 'warm', source, context, opener_key: source === 'comment' ? 'pb_like' : 'asa_follower', status: 'new', step: null, due_at: null }).select('*').single()
   return data
 }
 
-async function log(svc: Svc, lead: { id: string; account: string; opener_key?: string | null }, kind: string, step: string | null, body: string) {
-  await svc.from('mm_events').insert({ lead_id: lead.id, account: lead.account, kind, step, message_key: lead.opener_key || null, temperature: 'warm', body })
+async function log(svc: Svc, lead: { id: string; account: string; opener_key?: string | null; temperature?: string }, kind: string, step: string | null, body: string) {
+  await svc.from('mm_events').insert({ lead_id: lead.id, account: lead.account, kind, step, message_key: lead.opener_key || null, temperature: lead.temperature || 'warm', body })
 }
 
 export async function POST(req: NextRequest) {
@@ -89,7 +91,7 @@ export async function POST(req: NextRequest) {
       const text = OPENERS.pb_like(null)
       if (await sendDm(a, { comment_id: String(v.id) }, text)) {
         await log(svc, lead, 'sent', 'opener', text)
-        await svc.from('mm_leads').update({ status: 'contacted', step: null, due_at: null, contacted_at: new Date().toISOString(), touch_count: 1, opener: text, opener_key: 'pb_like' }).eq('id', lead.id)
+        await svc.from('mm_leads').update({ status: 'contacted', step: 'd1', due_at: new Date(Date.now() + 864e5).toISOString(), contacted_at: new Date().toISOString(), touch_count: 1, opener: text, opener_key: 'pb_like' }).eq('id', lead.id)
       }
     }
 
@@ -106,17 +108,18 @@ export async function POST(req: NextRequest) {
       const lead = await upsertLead(svc, account, handle, isMention ? 'story_mention' : isStoryReply ? 'story_reply' : 'dm_first', text ? `"${text.slice(0, 200)}"` : null)
       if (!lead || lead.status === 'dnc') continue
       const now = new Date().toISOString()
-      if (text) await log(svc, lead, 'reply', null, text)
+      if (text) await log(svc, lead, classifyReply(text) === 'stop' ? 'stop' : 'reply', null, text)
+      const followUp = { step: 'd1', due_at: new Date(Date.now() + 864e5).toISOString() }
 
       let out: string | null = null, patch: Record<string, unknown> = { last_reply: text || null, replied_at: now, updated_at: now }
       const kind = text ? classifyReply(text) : 'other'
       if (kind === 'stop') { out = REPLIES.stop; patch = { ...patch, status: 'dnc', step: null, due_at: null } }
       else if (kind === 'health') { patch = { ...patch, status: 'replied', step: 'reply', due_at: now, flag: 'health' } } // Asa answers
-      else if (isMention && !text) { out = `Thank you for the shout-out! 💛 ${OPENERS.asa_follower(null).replace(/^Hey! /, '')}`; patch = { ...patch, status: 'contacted', contacted_at: now } }
-      else if (COMMENT_KEYWORDS.some((k) => text.trim().toUpperCase() === k)) { out = OPENERS.asa_follower(null); patch = { ...patch, status: 'contacted', contacted_at: now, step: null } }
+      else if (isMention && !text) { out = `Thank you for the shout-out! 💛 ${OPENERS.asa_follower(null).replace(/^Hey! /, '')}`; patch = { ...patch, status: 'contacted', contacted_at: now, ...followUp } }
+      else if (COMMENT_KEYWORDS.some((k) => text.trim().toUpperCase() === k)) { out = OPENERS.asa_follower(null); patch = { ...patch, status: 'contacted', contacted_at: now, ...followUp } }
       else if (kind === 'yes' && lead.contacted_at && lead.status !== 'link_sent') { out = LINK_FULL(s.link); patch = { ...patch, status: 'link_sent', step: null, due_at: null } }
       else if (['price', 'tried', 'time', 'afford'].includes(kind)) { out = suggestedReply(kind, s); patch = { ...patch, status: 'replied', step: null } }
-      else if (isStoryReply && !lead.contacted_at) { out = suggestedReply('other', s); patch = { ...patch, status: 'replied', contacted_at: now, step: null } }
+      else if (isStoryReply && !lead.contacted_at) { out = suggestedReply('other', s); patch = { ...patch, status: 'replied', contacted_at: now, ...followUp } }
       else { patch = { ...patch, status: lead.status === 'new' ? 'replied' : lead.status, step: 'reply', due_at: now } } // Asa answers from the Send Queue
 
       if (out && (await sendDm(a, { id: igsid }, out))) { await log(svc, { ...lead, opener_key: lead.opener_key }, 'sent', 'auto', out); patch.touch_count = (lead.touch_count || 0) + 1; patch.last_message = out }

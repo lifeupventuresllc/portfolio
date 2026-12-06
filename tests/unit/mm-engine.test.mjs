@@ -86,3 +86,18 @@ test('scheduling: stories at LA times, no double-booking, reels 11:30 PT', () =>
   const reel = C.nextOpenSlot('reel', [], new Date('2026-12-06T12:00:00Z'))
   assert.equal(reel.toISOString(), '2026-12-06T19:30:00.000Z')
 })
+
+test('tester fixes: everyday "stop" sentences are not opt-outs; $ means price; dnc stays dnc', () => {
+  assert.notEqual(M.classifyReply("I can't stop eating at night"), 'stop')
+  assert.equal(M.classifyReply('Stop'), 'stop')
+  assert.equal(M.classifyReply('please stop messaging me'), 'stop')
+  assert.equal(M.classifyReply('not interested'), 'stop')
+  assert.equal(M.classifyReply("It's $10?"), 'price')
+  const r = E.afterReply(lead({ status: 'dnc', step: null }), 'yes please', now)
+  assert.equal(r.status, 'dnc'); assert.equal(r.step, null)
+})
+
+test('posting times stay right on clock-change days', () => {
+  assert.equal(C.laToUtc('2027-03-14', '08:30').toISOString(), '2027-03-14T15:30:00.000Z') // PDT
+  assert.equal(C.laToUtc('2026-11-01', '08:30').toISOString(), '2026-11-01T16:30:00.000Z') // PST
+})

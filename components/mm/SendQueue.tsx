@@ -28,7 +28,6 @@ export default function SendQueue() {
   const [err, setErr] = useState('')
 
   const load = useCallback(async (acct: string) => {
-    setErr('')
     const r = await fetch(`/api/admin/mm?account=${acct}`, { cache: 'no-store' })
     if (!r.ok) { setErr('Could not load the queue.'); return }
     const d: Data = await r.json()
@@ -42,17 +41,18 @@ export default function SendQueue() {
   async function act(action: string, extra: Record<string, unknown> = {}) {
     if (!cur || busy) return
     setBusy(true); setErr('')
-    const r = await fetch('/api/admin/mm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, id: cur.id, ...extra }) })
+    const r = await fetch('/api/admin/mm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, id: cur.id, step: cur.step, ...extra }) })
+    if (!r.ok) { const j = await r.json().catch(() => ({})); setErr(j.error || 'That did not save. Try again.') }
+    await load(account) // stay busy until the next card is on screen, so a double tap can't skip a step
     setBusy(false)
-    if (!r.ok) { const j = await r.json().catch(() => ({})); setErr(j.error || 'That did not save. Try again.'); return }
-    await load(account)
   }
 
   async function copyOpen() {
     if (!cur) return
-    try { await navigator.clipboard.writeText(msg) } catch { /* older phones: user can long-press */ }
-    setCopied(true)
+    // Open first: iPhone Safari blocks a new tab opened after an await.
     window.open(cur.dm, '_blank', 'noopener')
+    navigator.clipboard?.writeText(msg).catch(() => { /* older phones: long-press to copy */ })
+    setCopied(true)
   }
 
   const btn = (bg: string, fg: string, border = 'none') => ({ height: 50, borderRadius: 12, border, background: bg, color: fg, fontWeight: 700, fontSize: 15, cursor: 'pointer', width: '100%' } as const)

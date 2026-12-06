@@ -98,9 +98,9 @@ export const REPLIES = {
 export type ReplyKind = 'yes' | 'stop' | 'price' | 'tried' | 'time' | 'afford' | 'health' | 'other'
 export function classifyReply(text: string): ReplyKind {
   const t = ` ${text.toLowerCase()} `
-  if (/\b(stop|unsubscribe|not interested|no thanks|no thank you|leave me alone|don'?t message|remove me)\b/.test(t)) return 'stop'
+  if (/^\W*(stop|unsubscribe|no)\W*$/.test(text.toLowerCase()) || /\b(stop messaging|stop texting|stop dm'?ing|please stop|not interested|no thanks|no thank you|leave me alone|don'?t message|do not message|remove me|unsubscribe)\b/.test(t)) return 'stop'
   if (/\b(pregnan\w*|injur\w*|surger\w*|diabet\w*|blood pressure|medical|doctor|condition|pain\w*|medication\w*|eating disorder|nursing|breastfeed\w*|postpartum)\b/.test(t)) return 'health'
-  if (/\b(how much|price|cost|\$|pay)\b/.test(t)) return 'price'
+  if (/\$|\b(how much|price|cost|pay)\b/.test(t)) return 'price'
   if (/\b(afford|broke|money is tight|budget)\b/.test(t)) return 'afford'
   if (/\b(tried everything|tried it all|nothing works)\b/.test(t)) return 'tried'
   if (/\b(no time|busy|don'?t have time)\b/.test(t)) return 'time'

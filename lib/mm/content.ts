@@ -22,10 +22,11 @@ export const PILLAR_LABEL: Record<string, string> = { workout: 'Quick workout', 
 
 // UTC instant for a wall-clock time in Los Angeles on a given LA date (YYYY-MM-DD).
 export function laToUtc(day: string, hhmm: string): Date {
-  const guess = new Date(`${day}T${hhmm}:00Z`)
-  const la = new Date(guess.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }))
-  const utc = new Date(guess.toLocaleString('en-US', { timeZone: 'UTC' }))
-  return new Date(guess.getTime() + (utc.getTime() - la.getTime()))
+  const wall = Date.parse(`${day}T${hhmm}:00Z`)
+  const offsetAt = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'UTC' })).getTime() - new Date(d.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' })).getTime()
+  let t = wall + offsetAt(new Date(wall))
+  t = wall + offsetAt(new Date(t)) // second pass: right on days the clocks change
+  return new Date(t)
 }
 
 const laDate = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })

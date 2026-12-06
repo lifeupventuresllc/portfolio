@@ -244,7 +244,8 @@ export async function GET(request: NextRequest) {
         .select('page_access_token, ig_user_id')
         .eq('platform', 'instagram')
         .eq('active', true)
-        .single()
+        .eq('api', 'facebook')
+        .maybeSingle()
 
       if (igAccount) {
         const result = await publishToInstagram(igAccount.page_access_token, igAccount.ig_user_id, post.media_url, fullCaption)

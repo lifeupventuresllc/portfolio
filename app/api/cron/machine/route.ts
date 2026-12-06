@@ -13,7 +13,7 @@ export const maxDuration = 300
 // 2) keep Instagram tokens fresh (they die after 60 days)
 // 3) cold outreach safety: auto-pause on bad replies, grow the daily cap slowly
 export async function GET(req: NextRequest) {
-  if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!process.env.CRON_SECRET || req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const svc = createServiceClient()
   const now = new Date()
   const out: Record<string, unknown> = { at: now.toISOString() }
@@ -22,11 +22,15 @@ export async function GET(req: NextRequest) {
   if (setErr || !settings) return NextResponse.json({ ...out, ready: false, note: 'Run SQL 055 first.' })
 
   // ---- 1. publish ----
+  const started = Date.now()
+  // A run that timed out mid-publish leaves rows in 'publishing' — give them back.
+  await svc.from('scheduled_posts').update({ status: 'scheduled' }).eq('status', 'publishing').not('account', 'is', null).lt('scheduled_at', new Date(now.getTime() - 20 * 60000).toISOString())
   const { data: due } = await svc.from('scheduled_posts').select('*').eq('status', 'scheduled').not('account', 'is', null).lte('scheduled_at', now.toISOString()).order('scheduled_at').limit(10)
   const { data: accts } = await svc.from('social_accounts').select('*').eq('platform', 'instagram').eq('active', true).eq('api', 'instagram')
   const byHandle = new Map((accts || []).map((a) => [String(a.handle), a]))
   const published: string[] = [], failed: string[] = []
   for (const post of due || []) {
+    if (Date.now() - started > 180e3) break // leave time to finish; the rest go next run
     const acct = byHandle.get(String(post.account))
     if (!acct) continue // not connected yet: keep it waiting, it posts once connected
     // Way past its time (account was offline)? Move it to the next open slot instead of dumping a backlog.
@@ -58,15 +62,18 @@ export async function GET(req: NextRequest) {
   out.refreshed = refreshed
 
   // ---- 3. cold outreach safety ----
-  const since3d = new Date(now.getTime() - 3 * 864e5).toISOString()
+  const since3d = new Date(Math.max(now.getTime() - 3 * 864e5, settings.resumed_at ? Date.parse(settings.resumed_at) : 0)).toISOString()
   const { data: ev } = await svc.from('mm_events').select('kind, step, temperature').eq('temperature', 'cold').gte('created_at', since3d).limit(5000)
   const sent3d = (ev || []).filter((e) => e.kind === 'sent' && e.step === 'opener').length
   const replies3d = (ev || []).filter((e) => e.kind === 'reply').length
   const patch: Record<string, unknown> = {}
   if (!settings.cold_paused && shouldPauseCold(sent3d, replies3d)) { patch.cold_paused = true; patch.pause_reason = `Replies dropped: ${replies3d} of ${sent3d} in 3 days` }
   const rate = sent3d ? replies3d / sent3d : null
-  const cap = coldCapFor(String(settings.started_on), laDay(now), rate)
-  if (cap > settings.cold_cap) patch.cold_cap = cap   // only grows on its own; Asa can lower it
+  // Grow +5 at most once a day after week 1 while replies are healthy — never if Asa set it himself.
+  const today = laDay(now)
+  if (!settings.cap_manual && settings.cap_grown_on !== today && coldCapFor(String(settings.started_on), today, rate) > 15 && settings.cold_cap < 60) {
+    patch.cold_cap = Math.min(60, settings.cold_cap + 5); patch.cap_grown_on = today
+  }
   if (Object.keys(patch).length) { patch.updated_at = now.toISOString(); await svc.from('mm_settings').update(patch).eq('id', 1) }
   out.cold = { sent3d, replies3d, cap: patch.cold_cap ?? settings.cold_cap, paused: patch.cold_paused ?? settings.cold_paused }
 

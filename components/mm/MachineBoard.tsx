@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 
 const BG = '#021F16', CARD = 'rgba(237,231,218,.06)', LINE = 'rgba(237,231,218,.14)'
@@ -32,12 +32,16 @@ export default function MachineBoard({ setup, flash }: { setup: SetupItem[]; fla
   const [queueCount, setQueueCount] = useState(0)
   const [posts, setPosts] = useState<Post[]>([])
   const [note, setNote] = useState('')
+  const currentAccount = useRef(account)
+  currentAccount.current = account
 
   const load = useCallback(async () => {
+    const asked = account
     const [a, c] = await Promise.all([
       fetch(`/api/admin/mm?account=${account}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
       fetch(`/api/admin/mm/content?account=${account}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
     ])
+    if (asked !== currentAccount.current) return // switched accounts while loading
     if (a) { setStats(a.stats); setSettings(a.settings); setQueueCount(a.queue?.length || 0) }
     if (c?.posts) setPosts(c.posts)
   }, [account])
@@ -250,7 +254,7 @@ function SettingsBox({ s, onDone, post }: { s: Settings; onDone: (m: string) => 
     <section style={card}>
       <h2 style={{ margin: 0, fontSize: 18 }}>Settings (both accounts)</h2>
       <label htmlFor="cap" style={{ fontSize: 13, color: DIM }}>New cold DMs per account per day (grows +5/day after week 1 if replies stay healthy)</label>
-      <input id="cap" type="number" min={0} max={100} value={cap} onChange={(e) => setCap(Number(e.target.value))} style={{ ...input, maxWidth: 140 }} />
+      <input id="cap" type="number" min={0} max={100} value={cap} onChange={(e) => setCap(e.target.value === '' ? s.cold_cap : Number(e.target.value))} style={{ ...input, maxWidth: 140 }} />
       <label htmlFor="price" style={{ fontSize: 13, color: DIM }}>Price line used in replies</label>
       <input id="price" value={price} onChange={(e) => setPrice(e.target.value)} style={input} />
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

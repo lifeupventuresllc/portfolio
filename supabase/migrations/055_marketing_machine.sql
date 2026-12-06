@@ -104,6 +104,9 @@ CREATE TABLE IF NOT EXISTS mm_settings (
   price_line TEXT NOT NULL DEFAULT 'It''s $10.99 a month. Less than a water bottle a day.',
   link TEXT NOT NULL DEFAULT 'https://www.asaluke.io',
   started_on DATE NOT NULL DEFAULT CURRENT_DATE,
+  cap_manual BOOLEAN NOT NULL DEFAULT false,  -- Asa set the cap himself → no auto growth
+  cap_grown_on DATE,                          -- last day the cap grew (+5 max once a day)
+  resumed_at TIMESTAMPTZ,                     -- Asa turned cold back on; auto-pause only looks after this
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 INSERT INTO mm_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

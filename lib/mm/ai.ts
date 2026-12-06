@@ -75,8 +75,8 @@ export function parseHandles(text: string): { handle: string; first_name: string
     const line = raw.trim()
     if (!line) continue
     // "Name @handle" or "@handle Name" or "handle"
-    const m = line.match(/(?:instagram\.com\/|@)?([A-Za-z0-9._]{1,30})/g) || []
-    const handleTok = m.find((t) => t.startsWith('@') || t.includes('instagram.com/')) || (line.split(/\s+/).length === 1 ? line : null)
+    const m = line.match(/(?:https?:\/\/)?(?:www\.)?instagram\.com\/[A-Za-z0-9._]+|@[A-Za-z0-9._]+/g) || []
+    const handleTok = m[0] || (line.split(/\s+/).length === 1 ? line : null)
     if (!handleTok) continue
     const handle = cleanHandle(handleTok)
     if (!/^[a-z0-9._]{1,30}$/.test(handle) || seen.has(handle)) continue

@@ -1,4 +1,4 @@
-// Marketing Machine rules — pure functions, no I/O (tested in tests/mm-engine.test.ts).
+// Marketing Machine rules — pure functions, no I/O (tested in tests/unit/mm-engine.test.mjs).
 import {
   type Account, type ReplyKind, type Source, FOLLOWUPS, LINK_FULL, OPENERS, REPLIES,
   coldOpener, classifyReply,
@@ -87,6 +87,7 @@ export function afterSent(lead: Lead, now: Date): Patch {
 // After Asa pastes her reply.
 export function afterReply(lead: Lead, text: string, now: Date): Patch & { kind: ReplyKind } {
   const kind = classifyReply(text)
+  if (lead.status === 'dnc') return { kind: 'stop', status: 'dnc', step: null, due_at: null, last_reply: text }
   const common = { last_reply: text, replied_at: now.toISOString(), due_at: now.toISOString() }
   if (kind === 'stop') return { kind, ...common, status: 'dnc', step: 'stop_ack' }
   if (kind === 'health') return { kind, ...common, status: 'replied', step: 'reply', flag: 'health' }

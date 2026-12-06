@@ -23,6 +23,28 @@ function startOfLaDay(now: Date): string {
   return new Date(now.getTime() - msSinceMidnight).toISOString()
 }
 
+const STATUSES = ['new', 'contacted', 'replied', 'link_sent', 'signed_up', 'activated', 'nurture', 'skipped', 'dnc']
+
+// Supabase returns at most 1,000 rows per request — page through.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function fetchAll(svc: Svc, table: string, cols: string, f: (q: any) => any) {
+  const out: Record<string, string | null>[] = []
+  for (let from = 0; from < 50000; from += 1000) {
+    const { data, error } = await f(svc.from(table).select(cols)).range(from, from + 999)
+    if (error || !data?.length) break
+    out.push(...data)
+    if (data.length < 1000) break
+  }
+  return { data: out }
+}
+
+// Said stop on either account → never contacted again from either.
+async function dncHandles(svc: Svc, handles: string[]): Promise<Set<string>> {
+  if (!handles.length) return new Set()
+  const { data } = await svc.from('mm_leads').select('handle').eq('status', 'dnc').in('handle', handles)
+  return new Set((data || []).map((d) => String(d.handle)))
+}
+
 const isAccount = (a: unknown): a is Account => ACCOUNTS.includes(a as Account)
 
 export async function GET(req: NextRequest) {
@@ -38,16 +60,21 @@ export async function GET(req: NextRequest) {
   const since = startOfLaDay(now)
   const weekAgo = new Date(now.getTime() - 7 * 864e5).toISOString()
   const [{ data: leads }, { data: todayEv }, { data: weekEv }, { data: allLeads }] = await Promise.all([
-    svc.from('mm_leads').select('*').eq('account', account).not('step', 'is', null).lte('due_at', now.toISOString()).order('created_at').limit(500),
+    svc.from('mm_leads').select('*').eq('account', account).not('step', 'is', null).neq('step', 'opener').lte('due_at', now.toISOString()).order('due_at').limit(300),
     svc.from('mm_events').select('kind, step, temperature').eq('account', account).gte('created_at', since),
-    svc.from('mm_events').select('kind, step, temperature, message_key, account').gte('created_at', weekAgo).limit(20000),
-    svc.from('mm_leads').select('status, temperature, account').limit(50000),
+    fetchAll(svc, 'mm_events', 'kind, step, temperature, message_key', (q) => q.gte('created_at', weekAgo)),
+    Promise.all(STATUSES.map(async (st) => {
+      const { count } = await svc.from('mm_leads').select('id', { count: 'exact', head: true }).eq('account', account).eq('status', st)
+      return [st, count || 0] as const
+    })).then((rows) => ({ data: rows })),
   ])
+  const { data: openers } = await svc.from('mm_leads').select('*').eq('account', account).eq('step', 'opener').lte('due_at', now.toISOString())
+    .order('temperature', { ascending: false }).order('created_at').limit(Math.max(10, s.warm_cap + s.cold_cap + 10))
 
   const sentToday = (todayEv || []).filter((e) => e.kind === 'sent')
   const coldSent = sentToday.filter((e) => e.step === 'opener' && e.temperature === 'cold').length
   const warmSent = sentToday.filter((e) => e.step === 'opener' && e.temperature === 'warm').length
-  const queue = buildQueue((leads || []) as Lead[], s, now, coldSent, warmSent).map((l) => ({
+  const queue = buildQueue([...(leads || []), ...(openers || [])] as Lead[], s, now, coldSent, warmSent).map((l) => ({
     id: l.id, handle: l.handle, first_name: l.first_name, temperature: l.temperature, source: l.source,
     sourceLabel: SOURCE_LABEL[l.source as Source] || l.source, step: l.step, context: l.context, last_reply: l.last_reply,
     flag: l.flag, message: messageFor(l, s), dm: igDmLink(l.handle),
@@ -67,8 +94,7 @@ export async function GET(req: NextRequest) {
     if (e.kind === 'sent' && e.step === 'opener') byKey[e.message_key].sent++
     if (e.kind === 'reply') byKey[e.message_key].replies++
   }
-  const statusCounts: Record<string, number> = {}
-  for (const l of allLeads || []) if (l.account === account) statusCounts[l.status] = (statusCounts[l.status] || 0) + 1
+  const statusCounts: Record<string, number> = Object.fromEntries(allLeads || [])
 
   return NextResponse.json({
     ready: true, settings: s, queue,
@@ -100,7 +126,8 @@ export async function POST(req: NextRequest) {
     const people = parseHandles(String(body.text || ''))
     if (!people.length) return NextResponse.json({ error: 'No Instagram handles found in what you pasted.' }, { status: 400 })
     const key = openerKeyFor(source)
-    const rows = people.map((p) => ({
+    const blocked = await dncHandles(svc, people.map((p) => p.handle))
+    const rows = people.filter((p) => !blocked.has(p.handle)).map((p) => ({
       account, handle: p.handle, first_name: p.first_name, temperature, source,
       context: body.context ? String(body.context).slice(0, 500) : null,
       opener: (OPENERS[key] || OPENERS.asa_follower)(p.first_name), opener_key: key,
@@ -119,7 +146,7 @@ export async function POST(req: NextRequest) {
     if (picks === null) return NextResponse.json({ error: 'Could not read the comments right now. Try again.' }, { status: 502 })
     const { data: last } = await svc.from('mm_leads').select('opener_key').eq('temperature', 'cold').order('created_at', { ascending: false }).limit(1).maybeSingle()
     let k = last?.opener_key || null
-    const rows = picks.map((p) => {
+    let rows = picks.map((p) => {
       k = pickColdBody(k)
       return {
         account, handle: p.handle, first_name: p.first_name, temperature: 'cold', source: 'cold_comment',
@@ -128,7 +155,9 @@ export async function POST(req: NextRequest) {
         status: 'new', step: 'opener', due_at: now.toISOString(),
       }
     })
-    if (!rows.length) return NextResponse.json({ added: 0, picked: 0 })
+    const blockedC = await dncHandles(svc, rows.map((r) => r.handle))
+    rows = rows.filter((r) => !blockedC.has(r.handle))
+    if (!rows.length) return NextResponse.json({ added: 0, picked: picks.length })
     const { data, error } = await svc.from('mm_leads').upsert(rows, { onConflict: 'account,handle', ignoreDuplicates: true }).select('id')
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ added: data?.length || 0, picked: rows.length })
@@ -136,9 +165,9 @@ export async function POST(req: NextRequest) {
 
   if (action === 'settings') {
     const patch: Record<string, unknown> = { updated_at: now.toISOString() }
-    if (Number.isFinite(body.cold_cap)) patch.cold_cap = Math.max(0, Math.min(100, Math.round(body.cold_cap)))
+    if (Number.isFinite(body.cold_cap)) { patch.cold_cap = Math.max(0, Math.min(100, Math.round(body.cold_cap))); patch.cap_manual = true }
     if (Number.isFinite(body.warm_cap)) patch.warm_cap = Math.max(0, Math.min(200, Math.round(body.warm_cap)))
-    if (typeof body.cold_paused === 'boolean') { patch.cold_paused = body.cold_paused; patch.pause_reason = body.cold_paused ? 'Paused by Asa' : null }
+    if (typeof body.cold_paused === 'boolean') { patch.cold_paused = body.cold_paused; patch.pause_reason = body.cold_paused ? 'Paused by Asa' : null; if (!body.cold_paused) patch.resumed_at = now.toISOString() }
     if (typeof body.price_line === 'string' && body.price_line.trim()) patch.price_line = body.price_line.trim().slice(0, 200)
     const { error } = await svc.from('mm_settings').update(patch).eq('id', 1)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -149,34 +178,44 @@ export async function POST(req: NextRequest) {
   const { data: leadRow } = await svc.from('mm_leads').select('*').eq('id', String(body.id || '')).maybeSingle()
   if (!leadRow) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
   const lead = leadRow as Lead
+  // Do-not-contact is forever: the only thing allowed is sending the one "No problem" goodbye.
+  if (lead.status === 'dnc' && !(action === 'sent' && lead.step === 'stop_ack')) return NextResponse.json({ error: 'She asked not to be contacted.' }, { status: 409 })
+  // Double tap / stale screen: the card she's acting on must still be the current step.
+  if ((action === 'sent' || action === 'skip') && (!lead.step || (body.step && body.step !== lead.step))) return NextResponse.json({ error: 'Already done — refreshing.' }, { status: 409 })
   let patch: Record<string, unknown>
+  const events: [string, string | null][] = []
 
   if (action === 'sent') {
     const text = typeof body.message === 'string' && body.message.trim() ? body.message : messageFor(lead, s)
-    await logEvent(svc, lead, 'sent', text)
+    events.push(['sent', text])
     patch = { ...afterSent(lead, now), last_message: text }
   } else if (action === 'skip') {
-    await logEvent(svc, lead, 'skip', null)
+    events.push(['skip', null])
     patch = lead.step === 'opener' ? { status: 'skipped', step: null, due_at: null } : { due_at: new Date(now.getTime() + 864e5).toISOString() }
   } else if (action === 'reply') {
     const text = String(body.text || '').trim()
     if (!text) return NextResponse.json({ error: 'Paste her reply first.' }, { status: 400 })
     const r = afterReply(lead, text, now)
-    await logEvent(svc, lead, r.kind === 'stop' ? 'stop' : 'reply', text)
+    events.push([r.kind === 'stop' ? 'stop' : 'reply', text])
     const { kind, ...rest } = r
     patch = rest
     patch.flag = kind === 'health' ? 'health' : lead.flag
   } else if (action === 'signed_up') {
-    await logEvent(svc, lead, 'signed_up', null)
+    events.push(['signed_up', null])
     patch = { status: 'signed_up', step: null, due_at: null }
   } else if (action === 'dnc') {
-    await logEvent(svc, lead, 'stop', null)
+    events.push(['stop', null])
     patch = { status: 'dnc', step: null, due_at: null }
   } else {
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
   }
   patch.updated_at = now.toISOString()
-  const { error } = await svc.from('mm_leads').update(patch).eq('id', lead.id)
+  // Only the first of two simultaneous taps wins: update only if the step hasn't moved.
+  let q = svc.from('mm_leads').update(patch).eq('id', lead.id)
+  q = lead.step ? q.eq('step', lead.step) : q.is('step', null)
+  const { data: changed, error } = await q.select('id')
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (!changed?.length) return NextResponse.json({ error: 'Already done — refreshing.' }, { status: 409 })
+  for (const [kind, text] of events) await logEvent(svc, lead, kind, text)
   return NextResponse.json({ ok: true, status: patch.status ?? lead.status, step: patch.step ?? null })
 }

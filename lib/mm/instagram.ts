@@ -13,7 +13,8 @@ export const IG_SCOPES = [
 ].join(',')
 
 export const igConfigured = () => !!(process.env.INSTAGRAM_APP_ID && process.env.INSTAGRAM_APP_SECRET)
-const redirectUri = () => `${(process.env.NEXT_PUBLIC_APP_URL || 'https://www.asaluke.io').replace(/\/$/, '')}/api/social/callback/ig-login`
+// Fixed to www: the apex redirects, and Meta needs the exact registered address.
+const redirectUri = () => 'https://www.asaluke.io/api/social/callback/ig-login'
 
 export function igLoginUrl(state: string): string {
   const p = new URLSearchParams({ client_id: process.env.INSTAGRAM_APP_ID || '', redirect_uri: redirectUri(), response_type: 'code', scope: IG_SCOPES, state, force_reauth: 'true' })
@@ -24,7 +25,7 @@ export async function igExchangeCode(code: string): Promise<{ token: string; use
   const short = await fetch('https://api.instagram.com/oauth/access_token', {
     method: 'POST',
     body: new URLSearchParams({ client_id: process.env.INSTAGRAM_APP_ID || '', client_secret: process.env.INSTAGRAM_APP_SECRET || '', grant_type: 'authorization_code', redirect_uri: redirectUri(), code }),
-  }).then((r) => r.json()).catch((e) => ({ error_message: String(e) }))
+  }).then((r) => r.json()).then((j) => j?.data?.[0] ?? j).catch((e) => ({ error_message: String(e) }))
   if (!short.access_token) return { error: short.error_message || 'token exchange failed' }
   const long = await fetch(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: 'ig_exchange_token', client_secret: process.env.INSTAGRAM_APP_SECRET || '', access_token: short.access_token })}`).then((r) => r.json()).catch(() => ({}))
   const token = long.access_token || short.access_token

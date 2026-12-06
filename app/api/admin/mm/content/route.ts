@@ -57,7 +57,9 @@ export async function POST(req: NextRequest) {
     const { data: taken } = await svc.from('scheduled_posts').select('scheduled_at').eq('account', account)
       .in('ig_kind', kind === 'story' ? ['story'] : ['reel', 'feed']).in('status', ['scheduled', 'publishing', 'published'])
       .gte('scheduled_at', new Date().toISOString())
-    const when = body.when ? new Date(body.when) : nextOpenSlot(kind, (taken || []).map((t) => new Date(t.scheduled_at)), new Date())
+    const asked = body.when ? new Date(body.when) : null
+    if (asked && isNaN(asked.getTime())) return NextResponse.json({ error: 'Bad time' }, { status: 400 })
+    const when = asked || nextOpenSlot(kind, (taken || []).map((t) => new Date(t.scheduled_at)), new Date())
     const { data, error } = await svc.from('scheduled_posts').insert({
       platform: 'instagram', content_type: kind === 'feed' ? 'post' : kind, caption, hashtags,
       media_url: pub.publicUrl, media_type: mediaType, scheduled_at: when.toISOString(), status: 'scheduled',
