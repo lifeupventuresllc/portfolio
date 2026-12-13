@@ -25,8 +25,8 @@ const INK = '#EDE7DA', GOLD = '#E5A93C', MUTE = 'rgba(237,231,218,.72)', APP = '
 const HOT = '#FFB21E', EMERALD = '#1EE38A', CARD = '#0A3124'
 const SOFT = "var(--font-fraunces), 'Fraunces', Georgia, serif"
 
-export default function ProgressNew({ days, planDays, block, lifts, workoutsDone, workoutsGoal, weightChange, startWeight, foodDays, streak, why, wins = [], shields = 0 }: {
-  days: DayDot[]; planDays?: PlanDay[]; block?: PlanBlock; lifts?: LiftTrend[]; workoutsDone: number; workoutsGoal: number
+export default function ProgressNew({ days, planDays, block, lifts, workoutsDone, workoutsGoal, allDone = 0, weightChange, startWeight, foodDays, streak, why, wins = [], shields = 0 }: {
+  days: DayDot[]; planDays?: PlanDay[]; block?: PlanBlock; lifts?: LiftTrend[]; workoutsDone: number; workoutsGoal: number; allDone?: number
   weightChange: number | null; startWeight: number | null
   foodDays: number; streak: number; why: { title: string; line: string; lines?: { why: string; talk: string }[] } | null
   wins?: Drop[]; shields?: number
@@ -43,6 +43,17 @@ export default function ProgressNew({ days, planDays, block, lifts, workoutsDone
         </h1>
         {planDays && <p style={{ margin: '8px 0 0', fontFamily: SOFT, fontStyle: 'italic', fontSize: 17, color: MUTE }}>{block?.light ? 'Light week. Same moves, easier sets.' : 'Your week, planned for you.'}</p>}
       </div>
+
+      {/* My workouts (2026-12-12, user feedback: "the app doesn't show completed
+          workouts"). One tap to her history + "Do this workout again". */}
+      <Link href="/plan/workout/history" onClick={() => hapticTap()} className="nf-press flex items-center justify-between rounded-2xl px-4"
+        style={{ minHeight: 64, background: CARD, border: '1px solid rgba(30,227,138,.35)', color: INK }}>
+        <span className="flex flex-col">
+          <span style={{ fontSize: 16, fontWeight: 700 }}>My workouts</span>
+          <span style={{ fontSize: 13, color: MUTE }}>{allDone > 0 ? `${allDone} done · do one again` : 'Your finished workouts show up here'}</span>
+        </span>
+        <span aria-hidden style={{ fontSize: 22, color: EMERALD }}>›</span>
+      </Link>
 
       {planDays && block ? <MyPlan days={planDays} block={block} /> : (<>
 

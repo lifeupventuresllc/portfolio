@@ -12,7 +12,7 @@ import RewardDrop from '@/components/RewardDrop'
 import WorkoutFlow, { type SwapCtx } from '@/components/WorkoutFlow'
 import TodaySetup from '@/components/TodaySetup'
 import { dayWeight } from '@/lib/weight-tags'
-import { buildBlocks, trimBlocksToTarget, estimateBlocksMinutes } from '@/lib/workout-blocks'
+import { buildBlocks, trimBlocksToTarget, estimateBlocksMinutes, type Block } from '@/lib/workout-blocks'
 import ReminderPrompt from '@/components/ReminderPrompt'
 import { broadcastRefresh, localTodayISO } from '@/lib/useLiveRefresh'
 import { dayLabels } from '@/lib/workout-steps'
@@ -20,7 +20,7 @@ import type { WorkoutProgram } from '@/lib/workout'
 import { hapticTap } from '@/lib/haptics'
 import { unlockAudioContext } from '@/lib/countdown-beep'
 
-export default function WorkoutPlayer({ program, firstName, hasRealName = true, startDay = 0, targetMinutes, askQuickstartGoal = false, isGuest = false, setup, swapCtx, favorites, hiit = false }: {
+export default function WorkoutPlayer({ program, firstName, hasRealName = true, startDay = 0, targetMinutes, askQuickstartGoal = false, isGuest = false, setup, swapCtx, favorites, hiit = false, replay }: {
   program: WorkoutProgram
   firstName: string
   // Real bug found live: "there" (firstName's fallback for a nameless guest
@@ -46,6 +46,9 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
   favorites?: string[]
   // HIIT day (lib/hiit.ts): saved as hiit, so it counts toward her week but never moves her lifting rotation.
   hiit?: boolean
+  // "Do this workout again" (2026-12-13, lib/workout-history.ts): a past
+  // workout's exact moves with her newest weights, played instead of today's.
+  replay?: { id: string; title: string; blocks: Block[]; note?: string }
 }) {
   const router = useRouter()
   const labels = dayLabels(program)
@@ -58,11 +61,12 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
   const [saveHidden, setSaveHidden] = useState(false)
   const musicDucked = false
   // 2026-10-29: the day as screens — one exercise (or two back to back) each.
-  const blocks = (() => { const b = buildBlocks(program, dayIdx); return targetMinutes ? trimBlocksToTarget(b, targetMinutes) : b })()
+  const blocks = replay ? replay.blocks : (() => { const b = buildBlocks(program, dayIdx); return targetMinutes ? trimBlocksToTarget(b, targetMinutes) : b })()
+  const title = (replay?.title || labels[dayIdx] || 'Workout').replace(/^Day \d+:\s*/, '')
   const total = blocks.length
   // Pick up where she left off (2026-11-17): today's workout, same day, same
   // moves → reopen on the screen she was on. Read after mount (no SSR storage).
-  const sig = `${dayIdx}:` + blocks.map((b) => b.moves.map((m) => m.name).join('|')).join('/')
+  const sig = (replay ? `again-${replay.id}:` : `${dayIdx}:`) + blocks.map((b) => b.moves.map((m) => m.name).join('|')).join('/')
   const [resumeAt, setResumeAt] = useState(0)
   useEffect(() => {
     try {
@@ -73,7 +77,7 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
   // Plain words about today, on the warm-up screen (2026-11-17, spec #7 + #9):
   // what she's doing, how long, and why it's easier when it is.
   const nMoves = blocks.filter((b) => b.kind === 'exercise').length
-  const intro = [
+  const intro = replay ? [`Again: ${title}. ${nMoves} moves, about ${estimateBlocksMinutes(blocks)} minutes. Your newest weights are filled in.`, replay.note || ''].filter(Boolean).join(' ') : [
     (program.daysAway ?? 0) >= 5 ? 'Welcome back. No catching up needed.' : '',
     `Today: ${nMoves} moves, about ${estimateBlocksMinutes(blocks)} minutes.`,
     program.lighter ? 'Last one felt too hard, so every weight is one step lighter.'
@@ -82,11 +86,23 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
   // Sets she logged this workout, so the finish screen can offer the ones she
   // forgot to tap Done on (2026-11-17, spec #2: "make skipped logs easy to fix").
   const loggedRef = useRef<Set<string>>(new Set())
+  // Every set she finished (name, set, reps, weight) → her saved workout history.
+  const setsRef = useRef<{ name: string; set: number; reps?: number; lb?: number }[]>([])
+  const startedRef = useRef(Date.now())
+  const repsFor = (name: string, i: number) => {
+    for (const b of blocks) for (const m of b.moves) if (m.name === name) return m.seconds ? undefined : m.reps[Math.min(i, m.reps.length - 1)]
+    return undefined
+  }
+  const logSet = (name: string, set: number, lb?: number) => {
+    setsRef.current = [...setsRef.current.filter((x) => !(x.name === name && x.set === set)), { name, set, reps: repsFor(name, set), ...(lb ? { lb } : {}) }]
+  }
+  const [saved, setSaved] = useState<'saving' | 'saved' | 'failed'>('saving')
   const [fixed, setFixed] = useState<Set<string>>(new Set())
   const logForgotten = (m: { name: string; weightLb?: number }, rounds: number) => {
     hapticTap()
     setFixed((x) => new Set(x).add(m.name))
     for (let i = 0; i < rounds; i++) {
+      logSet(m.name, i, m.weightLb)
       fetch('/api/plan/workout/set-effort', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ exerciseName: m.name, done: true, setIndex: i, weightLb: m.weightLb }),
@@ -152,9 +168,17 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
       // Pre-mark today's workout celebration so the dashboard shows ✅ without re-confetti.
       localStorage.setItem('luf_celebrated_workout-' + today, '1')
     } catch { /* ignore */ }
-    savedRef.current = fetch('/api/plan/daily', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hiit ? { hiit: true } : { workout: true }) })
-      .catch(() => {})
-      .finally(() => broadcastRefresh())
+    // The done day (streak + week, a redo counts too) and the workout itself
+    // for her history. The history save fails quietly before migration 056.
+    const minutes = Math.max(1, Math.round((Date.now() - startedRef.current) / 60000))
+    const daySave = fetch('/api/plan/daily', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hiit ? { hiit: true } : { workout: true }) })
+      .then((r) => r.ok).catch(() => false)
+    const sessionSave = fetch('/api/plan/workout/session', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, minutes, blocks, sets: setsRef.current, replayOf: replay?.id }),
+    }).catch(() => {})
+    daySave.then((ok) => setSaved(ok ? 'saved' : 'failed'))
+    savedRef.current = Promise.all([daySave, sessionSave]).finally(() => broadcastRefresh())
   }
 
   // ---------- Look (2026-10-25, Asa: same simple feel as the new intake) ----------
@@ -177,6 +201,17 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
         </span>
         <h1 className="nf-head" style={{ margin: 0, fontFamily: HEAD, fontStyle: 'italic', fontWeight: 800, fontSize: 58, lineHeight: 0.88, textTransform: 'uppercase' }}>That&apos;s done{hasRealName ? `, ${firstName}` : ''}.</h1>
         <p className="text-[15px] mt-3 mb-5" style={{ color: MUTE }}>You showed up and you finished. That&apos;s the whole game.</p>
+        {/* Her history (2026-12-13): the status line follows the real save result. */}
+        <a href="/plan/workout/history" className="nf-press w-full flex items-center gap-3 text-left rounded-[22px] px-4 py-3.5 mb-1" style={{ background: '#0A3124', border: '1px solid rgba(30,227,138,.35)', color: INK }}>
+          <span className="shrink-0 w-[34px] h-[34px] rounded-full flex items-center justify-center" style={{ background: saved === 'saved' ? '#1EE38A' : 'rgba(237,231,218,.2)' }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={BG} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12l5 5 9-10" /></svg>
+          </span>
+          <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+            <span className="text-[16px] font-bold">{saved === 'saving' ? 'Saving to My workouts…' : saved === 'saved' ? 'Saved to My workouts ✓' : 'Not saved yet. Check your signal.'}</span>
+            <span className="text-[13px] truncate" style={{ color: MUTE }}>Today · {title} · {nMoves} move{nMoves === 1 ? '' : 's'}</span>
+            <span className="text-[14px] font-bold" style={{ color: '#FFB21E' }}>See all my workouts ›</span>
+          </span>
+        </a>
         {/* Reward Drop (rewards-plan.md phase 2): rolled on the server only
             after this workout's save lands — the reward is always on the
             other side of the action. */}
@@ -216,12 +251,12 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
     <>
       <span style={{ ...pill, fontSize: 11, color: MUTE }}>TODAY</span>
       {/* 2026-11-14 (Asa): the menu ran off the bottom of the phone — days in two columns so it all fits. */}
-      <div className="grid grid-cols-2 gap-1">
+      {!replay && <div className="grid grid-cols-2 gap-1">
         {labels.map((l, d) => (
           <button key={d} onClick={() => selectDay(d)} className="w-full text-left px-3 py-2.5 rounded-xl text-[15px] font-medium leading-tight"
             style={{ background: d === dayIdx ? 'rgba(229,169,60,.15)' : 'transparent', color: d === dayIdx ? GOLD : 'rgba(237,231,218,.8)' }}>{l}</button>
         ))}
-      </div>
+      </div>}
       {/* Bigger and stacked so it reads mid-workout (2026-11-06 test: text too small). */}
       <div className="flex flex-col items-start gap-0 pt-1 text-[16px]" style={{ color: 'rgba(237,231,218,.85)' }}>
         <button onClick={() => router.push('/plan/workout/week')} className="py-2 underline underline-offset-4">My week</button>
@@ -255,7 +290,7 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
           if (askQuickstartGoal && !goalHidden) setShowGoal(true)
         }}
         onSetDone={(names, setIndex, weights) => {
-          for (const n of names) loggedRef.current.add(n)
+          for (const n of names) { loggedRef.current.add(n); logSet(n, setIndex, weights?.[n]) }
           for (const exerciseName of names) {
             fetch('/api/plan/workout/set-effort', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -277,7 +312,7 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
         onAlwaysSwap={(from, to) => {
           fetch('/api/plan/workout/always-swap', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) }).catch(() => {})
         }}
-        setup={setup ? <TodaySetup where={setup.where} homeWeights={setup.homeWeights} weightToday={dayWeight(program.track === 'home' ? program.home?.days[dayIdx] : program.gymDays?.[dayIdx])} /> : undefined}
+        setup={setup && !replay ? <TodaySetup where={setup.where} homeWeights={setup.homeWeights} weightToday={dayWeight(program.track === 'home' ? program.home?.days[dayIdx] : program.gymDays?.[dayIdx])} /> : undefined}
       />
       {/* Music: one small pill, top right under the menu button, through
           every screen of the workout (stays mounted, so songs don't restart). */}

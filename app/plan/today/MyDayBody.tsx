@@ -253,6 +253,8 @@ export default async function MyDayBody({ enrollment, user, where, searchParams 
     return { label: name[0], iso, workout: w, foodOnTarget: f, isToday, isFuture, text }
   })
   const workoutsDone = days.filter((d) => d.workout).length
+  // Every workout she ever finished → the "My workouts" card (2026-12-13).
+  const allDone = (doneRows || []).filter((r) => { const m = r.measurements as { workout?: boolean; hiit?: boolean } | null; return !!(m?.workout || m?.hiit) }).length
   const workoutsGoal = Math.max(workoutsDone, program?.daysPerWeek || numDays || 3)
   const foodDays = days.filter((d) => d.foodOnTarget).length
   // ---- My Plan (2026-11-17, workout-system step 1): her week + 6-week block ----
@@ -370,7 +372,7 @@ export default async function MyDayBody({ enrollment, user, where, searchParams 
 
         <ProgressViewToggle
           {...(home ? { initialTab: 'garden' as const, remember: false } : {})}
-          garden={<div className="flex flex-col"><ProgressNew days={days} planDays={planDays} block={block} lifts={lifts} workoutsDone={workoutsDone} workoutsGoal={workoutsGoal} weightChange={weightChange} startWeight={startWeight} foodDays={foodDays} streak={streak} why={why} wins={wins} shields={shields} /><StartFresh /></div>}
+          garden={<div className="flex flex-col"><ProgressNew days={days} planDays={planDays} block={block} lifts={lifts} workoutsDone={workoutsDone} workoutsGoal={workoutsGoal} allDone={allDone} weightChange={weightChange} startWeight={startWeight} foodDays={foodDays} streak={streak} why={why} wins={wins} shields={shields} /><StartFresh /></div>}
           plan={
             // Today (2026-10-25, Asa: "two things today" felt like effort and
             // work) — not a to-do list: everything is already handled for her.

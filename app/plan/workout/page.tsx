@@ -16,7 +16,9 @@ import { localDateISO, addDaysISO, getTimezone, localHourNumber } from '@/lib/lo
 import { computeLowFuelToday } from '@/lib/workout-assembly'
 import { pickWeight, stepWeight, weightKind } from '@/lib/weight-picker'
 import { homeWeightsOf } from '@/lib/weight-tags'
-import { buildBlocks } from '@/lib/workout-blocks'
+import { buildBlocks, type Block } from '@/lib/workout-blocks'
+import { getHistoryDetail, replayBlocks } from '@/lib/workout-history'
+import { readAlwaysSwaps } from '@/lib/always-swaps'
 import { getLastWeights } from '@/lib/progression'
 
 export const dynamic = 'force-dynamic'
@@ -286,11 +288,32 @@ export default async function WorkoutSession({ searchParams }: { searchParams?: 
   // What Swap needs to pick safe moves she can do where she is today.
   const swapCtx = { location: program.track as 'gym' | 'home', level, injuries, person }
 
+  // "Do this workout again" (2026-12-13): a past workout's exact moves, her
+  // newest weights, and a swap for any move that was removed or doesn't fit
+  // her gear where she is today (lib/workout-history.ts).
+  let replay: { id: string; title: string; blocks: Block[]; note?: string } | undefined
+  const againId = typeof searchParams?.again === 'string' ? searchParams.again : ''
+  if (againId) {
+    const past = await getHistoryDetail(enrollment.id as string, againId)
+    if (past && past.blocks.some((b) => b.kind === 'exercise')) {
+      const r = replayBlocks(past.blocks, {
+        location: program.track as 'gym' | 'home', level, injuries, person, lastWeights,
+        homeWeights: homeWeightsOf(intake?.form_data as { home_kettlebells?: boolean } | null),
+        alwaysSwaps: readAlwaysSwaps(intake?.form_data),
+      })
+      const n = r.swapped.length
+      replay = {
+        id: past.id, title: past.title, blocks: r.blocks,
+        note: n ? `${n} move${n === 1 ? '' : 's'} swapped: ${r.swapped.map((x) => `${x.from} is now ${x.to}`).join('; ')}.` : undefined,
+      }
+    }
+  }
+
   return (
     // Full screen (2026-10-29): cancels the layout's tab-bar padding, since
     // the tab bar is hidden here.
     <div className="min-h-[100dvh] px-4 pt-0" style={{ background: '#021F16', marginBottom: 'calc(-4.5rem - env(safe-area-inset-bottom))' }}>
-      <WorkoutPlayer program={program} firstName={firstName} hasRealName={hasRealName} startDay={startDay} targetMinutes={todayAdjustment?.workoutChange?.toMinutes} askQuickstartGoal={askQuickstartGoal} isGuest={isGuest} setup={setup} hiit={searchParams?.hiit === '1'} favorites={readFavorites(intake?.form_data)} swapCtx={swapCtx} />
+      <WorkoutPlayer program={program} firstName={firstName} hasRealName={hasRealName} startDay={startDay} targetMinutes={todayAdjustment?.workoutChange?.toMinutes} askQuickstartGoal={askQuickstartGoal} isGuest={isGuest} setup={setup} hiit={searchParams?.hiit === '1'} favorites={readFavorites(intake?.form_data)} swapCtx={swapCtx} replay={replay} />
       {/* "Training somewhere different today? Tell Coach" now lives in the
           workout's ⋯ menu (2026-10-29: full-screen workout, nothing below it). */}
     </div>

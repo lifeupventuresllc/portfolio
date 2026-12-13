@@ -33,6 +33,11 @@ function candidates(location: 'gym' | 'home', level: number, injuries: Injury[])
   return [...lib, ...combos].filter((c) => (seen.has(c.name) ? false : (seen.add(c.name), true)))
 }
 
+/** Can she do this move where she is, safely, at any level? (Replays use it, lib/workout-history.ts.) */
+export function fitsHere(name: string, location: 'gym' | 'home', injuries: Injury[]): boolean {
+  return candidates(location, 3, injuries).some((c) => c.name === name)
+}
+
 /** How alike two moves are: shared muscles (0–1), plus a little for the same kind of move. */
 function closeness(a: string, aPattern: string | undefined, b: Cand): number {
   const all = musclesWorked(a)
