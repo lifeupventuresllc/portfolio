@@ -3,7 +3,6 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
-import { SHOW_COMMUNITY_TAB } from '@/lib/feature-flags'
 
 // The 3 things she reaches for most, one tap away, always in the same place —
 // zero decisions about where to find anything. Everything else (cookbook,
@@ -22,10 +21,12 @@ import { SHOW_COMMUNITY_TAB } from '@/lib/feature-flags'
 const GOLD = '#E5A93C', MUTED = 'rgba(237,231,218,0.55)'
 const tint = (active: boolean) => (active ? GOLD : MUTED)
 
-function HeartIcon({ active, size = 20 }: { active: boolean; size?: number }) {
+// Bag — the Shop tab (2026-12-12), took Connect's spot; Connect now lives
+// inside Friends (Friends | Community switch at the top).
+function ShopIcon({ active, size = 20 }: { active: boolean; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={tint(active)} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20Z" />
+      <path d="M5 8h14l-1.2 11a1 1 0 0 1-1 .9H7.2a1 1 0 0 1-1-.9L5 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" />
     </svg>
   )
 }
@@ -88,7 +89,8 @@ export default function BottomTabBar() {
   const homeActive = pathname === '/plan' || pathname === '/'
   const forYouActive = pathname.startsWith('/plan/today')
   const communityActive = pathname.startsWith('/plan/community')
-  const friendsActive = pathname.startsWith('/plan/friends')
+  const friendsActive = pathname.startsWith('/plan/friends') || communityActive
+  const shopActive = pathname.startsWith('/plan/shop')
   const nutritionActive = pathname.startsWith('/plan/nutrition')
 
   // Asa's approved mockup, 2026-09-02: back to a plain inline + button as
@@ -102,7 +104,7 @@ export default function BottomTabBar() {
   // (renamed from Community — same feed, same SHOW_COMMUNITY_TAB flag),
   // For You. Friends always shows — it's not gated behind the same
   // still-being-tested flag as the open community feed.
-  const columns = SHOW_COMMUNITY_TAB ? 5 : 4
+  const columns = 5
 
   const tabs: { href: string; label: string; active: boolean; icon: ReactNode }[] = [
     { href: '/plan', label: 'Home', active: homeActive, icon: <HomeIcon active={homeActive} /> },
@@ -110,7 +112,7 @@ export default function BottomTabBar() {
     // Middle slot (2026-10-19, Asa's Nutrition tab): was the camera "+"
     // meal-photo button; that capture now lives inside the Nutrition tab.
     { href: '/plan/nutrition', label: 'Nutrition', active: nutritionActive, icon: <NutritionIcon active={nutritionActive} /> },
-    ...(SHOW_COMMUNITY_TAB ? [{ href: '/plan/community', label: 'Connect', active: communityActive, icon: <HeartIcon active={communityActive} /> }] : []),
+    { href: '/plan/shop', label: 'Shop', active: shopActive, icon: <ShopIcon active={shopActive} /> },
     // "My Day" (renamed 2026-09-24, Asa: "My Plan" sounded like effort) —
     // progress + today, sits like a profile tab at the end. Plain profile
     // circle (button audit, 2026-09-03: the old silhouette read as a trophy).

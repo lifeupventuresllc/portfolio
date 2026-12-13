@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
+import FriendsCommunitySwitch from '@/components/FriendsCommunitySwitch'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { COMMUNITY_URL } from '@/lib/bonuses'
 import { getLeaderboard } from '@/lib/leaderboard'
@@ -48,6 +49,8 @@ export default async function Community() {
   const linked = COMMUNITY_URL && COMMUNITY_URL !== '#'
 
   return (
+    <>
+    <FriendsCommunitySwitch on="community" />
     <div className="nf-screen px-4 flex flex-col" style={{ paddingTop: 24, minHeight: 'calc(100dvh - 4.5rem - env(safe-area-inset-bottom))', background: BG, color: INK, fontFamily: "var(--font-inter), Inter, system-ui, sans-serif" }}>
       <div className="max-w-md mx-auto w-full pb-6">
         <div className="mb-5">
@@ -116,5 +119,6 @@ export default async function Community() {
         />
       </div>
     </div>
+    </>
   )
 }

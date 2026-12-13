@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getPartnerStatus, getOrCreateInviteCode, getPartnerMessages, enrollmentIdFor, hasEndedNotice } from '@/lib/partners'
 import FriendsView from '@/components/FriendsView'
+import FriendsCommunitySwitch from '@/components/FriendsCommunitySwitch'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,5 +21,5 @@ export default async function FriendsPage() {
   const inviteCode = status ? null : await getOrCreateInviteCode(enrollmentId)
   const ended = status ? false : await hasEndedNotice(enrollmentId)
 
-  return <FriendsView status={status} messages={messages} inviteCode={inviteCode} ended={ended} />
+  return <><FriendsCommunitySwitch on="friends" /><FriendsView status={status} messages={messages} inviteCode={inviteCode} ended={ended} /></>
 }
