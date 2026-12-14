@@ -1,47 +1,47 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Image from 'next/image'
 import { hapticTap } from '@/lib/haptics'
 
-// Shop tab — clean and quiet on purpose: one title, one row of filters, a
-// grid of items. "Notify me" saves her interest through the existing
-// feedback route (challenge_progress '__feedback__', context 'shop:<id>'),
-// so Asa can see which products women want before stocking them.
+// Shop tab, v2 (2026-12-13, Asa: "simplistic… look just like" clean
+// fashion-brand stores — light page, full-bleed photo, small uppercase
+// type, tall product photos — "use African American women"). Photos are the
+// app's own brand shots. Nothing is sold yet: every item is "Coming soon"
+// with Notify me, saved through the feedback route (context 'shop:<id>') so
+// Asa sees which products women want before stocking them.
 
-const INK = '#EDE7DA', MUTE = 'rgba(237,231,218,.62)', LINE = 'rgba(237,231,218,.12)', GOLD = '#E5A93C', APP = '#021F16'
-const HEAD = "var(--font-barlow), 'Barlow Condensed', sans-serif"
-const MONO = "var(--font-jbmono), 'JetBrains Mono', monospace"
+const PAPER = '#F3EFE9', INKD = '#141414', SOFTD = 'rgba(20,20,20,.55)', LINED = 'rgba(20,20,20,.12)', TILE = '#E6E0D7'
+const SANS = "var(--font-inter), Inter, 'Helvetica Neue', Arial, sans-serif"
 
-type Cat = 'Supplements' | 'Apparel' | 'Gear'
-type Item = { id: string; cat: Cat; name: string; line: string; icon: 'tub' | 'bottle' | 'leggings' | 'bra' | 'hoodie' | 'kettlebell' | 'dumbbell' | 'band' | 'mat' }
+type Cat = 'Apparel' | 'Gear' | 'Supplements'
+type Item = { id: string; cat: Cat; name: string; detail: string; photo?: string; pos?: string; mark?: 'tub' | 'bottle' | 'band' }
 
 const ITEMS: Item[] = [
-  { id: 'protein', cat: 'Supplements', name: 'Whey Protein', line: 'Vanilla · helps you hit your protein', icon: 'tub' },
-  { id: 'multi', cat: 'Supplements', name: "Women's Multivitamin", line: 'One a day', icon: 'bottle' },
-  { id: 'electrolytes', cat: 'Supplements', name: 'Electrolytes', line: 'For workout days', icon: 'bottle' },
-  { id: 'leggings', cat: 'Apparel', name: 'High-Waist Leggings', line: 'Squat-proof, soft hold', icon: 'leggings' },
-  { id: 'bra', cat: 'Apparel', name: 'Sports Bra', line: 'Medium support', icon: 'bra' },
-  { id: 'hoodie', cat: 'Apparel', name: 'Lyfe Up Hoodie', line: 'Oversized fit', icon: 'hoodie' },
-  { id: 'kettlebell', cat: 'Gear', name: 'Kettlebell', line: 'For your kettlebell days', icon: 'kettlebell' },
-  { id: 'dumbbells', cat: 'Gear', name: 'Dumbbell Pair', line: 'For your dumbbell days', icon: 'dumbbell' },
-  { id: 'bands', cat: 'Gear', name: 'Resistance Bands', line: 'Set of 3', icon: 'band' },
-  { id: 'mat', cat: 'Gear', name: 'Workout Mat', line: 'Thick and non-slip', icon: 'mat' },
+  { id: 'leggings', cat: 'Apparel', name: 'Sculpt Legging', detail: 'High waist · squat-proof', photo: '/images/brand/sculpt-session-hero.jpg', pos: '50% 60%' },
+  { id: 'bra', cat: 'Apparel', name: 'Studio Bra', detail: 'Medium support', photo: '/images/brand/studio-stretch.jpg', pos: '55% 40%' },
+  { id: 'set', cat: 'Apparel', name: 'Two-Piece Set', detail: 'Bra and short', photo: '/images/brand/side-plank-smile.jpg', pos: '50% 40%' },
+  { id: 'kettlebell', cat: 'Gear', name: 'Kettlebell', detail: 'For your kettlebell days', photo: '/images/brand/kettlebell-squat.jpg', pos: '50% 50%' },
+  { id: 'dumbbells', cat: 'Gear', name: 'Dumbbell Pair', detail: 'For your dumbbell days', photo: '/images/brand/bicep-curl-focus.jpg', pos: '50% 35%' },
+  { id: 'mat', cat: 'Gear', name: 'Studio Mat', detail: 'Thick, non-slip', photo: '/images/brand/mindful-moment.jpg', pos: '50% 50%' },
+  { id: 'bands', cat: 'Gear', name: 'Resistance Bands', detail: 'Set of 3', mark: 'band' },
+  { id: 'protein', cat: 'Supplements', name: 'Whey Protein', detail: 'Vanilla', mark: 'tub' },
+  { id: 'multi', cat: 'Supplements', name: "Women's Multi", detail: 'One a day', mark: 'bottle' },
+  { id: 'electrolytes', cat: 'Supplements', name: 'Electrolytes', detail: 'For workout days', mark: 'bottle' },
 ]
 
-function Icon({ kind }: { kind: Item['icon'] }) {
-  const s = { fill: 'none', stroke: INK, strokeWidth: 1.4, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
-  const p: Record<Item['icon'], JSX.Element> = {
-    tub: <><rect x="16" y="20" width="32" height="34" rx="5" {...s} /><rect x="14" y="12" width="36" height="9" rx="3" {...s} /><path d="M16 32h32" {...s} /></>,
-    bottle: <><rect x="20" y="20" width="24" height="34" rx="6" {...s} /><rect x="24" y="11" width="16" height="9" rx="2" {...s} /><path d="M20 34h24" {...s} /></>,
-    leggings: <path d="M22 10h20l2 44h-9l-3-30-3 30h-9z" {...s} />,
-    bra: <><path d="M14 22c6 0 10 8 18 8s12-8 18-8" {...s} /><path d="M14 22v16c6 4 30 4 36 0V22" {...s} /><path d="M20 22l4-10M44 22l-4-10" {...s} /></>,
-    hoodie: <><path d="M22 14c3 6 17 6 20 0l10 8-4 8-4-2v26H20V28l-4 2-4-8z" {...s} /><path d="M28 18v8M36 18v8" {...s} /></>,
-    kettlebell: <><path d="M23 26c0-14 18-14 18 0" {...s} /><circle cx="32" cy="39" r="14" {...s} /></>,
-    dumbbell: <><rect x="8" y="24" width="8" height="16" rx="2" {...s} /><rect x="48" y="24" width="8" height="16" rx="2" {...s} /><path d="M16 32h32" {...s} /></>,
-    band: <><ellipse cx="32" cy="32" rx="20" ry="12" {...s} /><ellipse cx="32" cy="32" rx="12" ry="6" {...s} /></>,
-    mat: <><rect x="10" y="26" width="34" height="14" rx="3" {...s} /><circle cx="48" cy="33" r="7" {...s} /></>,
-  }
-  return <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>{p[kind]}</svg>
+function Mark({ kind, label }: { kind: NonNullable<Item['mark']>; label: string }) {
+  const s = { fill: 'none', stroke: INKD, strokeWidth: 1.1 }
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ gap: 14 }}>
+      <svg width="78" height="100" viewBox="0 0 78 100" aria-hidden>
+        {kind === 'tub' && <><rect x="14" y="28" width="50" height="62" rx="6" {...s} /><rect x="11" y="16" width="56" height="13" rx="3" {...s} /></>}
+        {kind === 'bottle' && <><rect x="20" y="30" width="38" height="62" rx="9" {...s} /><rect x="27" y="14" width="24" height="16" rx="3" {...s} /></>}
+        {kind === 'band' && <><ellipse cx="39" cy="54" rx="30" ry="18" {...s} /><ellipse cx="39" cy="54" rx="19" ry="10" {...s} /></>}
+      </svg>
+      <span style={{ fontSize: 10, letterSpacing: '.22em', textTransform: 'uppercase', color: SOFTD }}>{label}</span>
+    </div>
+  )
 }
 
 const SAVED_KEY = 'shop_notify_v1'
@@ -51,7 +51,7 @@ export default function ShopView() {
   const [saved, setSaved] = useState<Record<string, true>>({})
   useEffect(() => { try { setSaved(JSON.parse(localStorage.getItem(SAVED_KEY) || '{}')) } catch { /* ignore */ } }, [])
 
-  async function notify(it: Item) {
+  function notify(it: Item) {
     hapticTap()
     const next = { ...saved, [it.id]: true as const }
     setSaved(next)
@@ -63,42 +63,64 @@ export default function ShopView() {
   }
 
   const list = cat === 'All' ? ITEMS : ITEMS.filter((i) => i.cat === cat)
+  const tiny = { fontSize: 11, letterSpacing: '.18em', textTransform: 'uppercase' as const }
+
   return (
-    <div className="max-w-2xl mx-auto px-5 pt-8 pb-32" style={{ background: APP, color: INK, minHeight: '100vh' }}>
-      <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 700, letterSpacing: '.2em', color: GOLD }}>LYFE UP</span>
-      <h1 style={{ margin: '6px 0 0', fontFamily: HEAD, fontStyle: 'italic', fontWeight: 800, fontSize: 48, lineHeight: 0.9, textTransform: 'uppercase' }}>Shop</h1>
-      <p style={{ margin: '10px 0 0', fontSize: 15, color: MUTE }}>Made for your plan. Coming soon.</p>
+    <div style={{ background: PAPER, color: INKD, minHeight: '100dvh', fontFamily: SANS }} className="pb-32">
+      <div className="max-w-2xl mx-auto">
+        <div className="flex items-center justify-center" style={{ height: 56, borderBottom: `1px solid ${LINED}` }}>
+          <span style={{ ...tiny, fontSize: 13, letterSpacing: '.38em', fontWeight: 500 }}>Lyfe Up</span>
+        </div>
 
-      <div className="flex gap-2 mt-6 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-        {(['All', 'Supplements', 'Apparel', 'Gear'] as const).map((c) => {
-          const on = c === cat
-          return (
-            <button key={c} onClick={() => { hapticTap(); setCat(c) }} aria-pressed={on} className="nf-press shrink-0 rounded-full px-4"
-              style={{ height: 38, fontSize: 14, fontWeight: 600, border: `1px solid ${on ? INK : LINE}`, background: on ? INK : 'transparent', color: on ? APP : INK }}>
-              {c}
-            </button>
-          )
-        })}
-      </div>
+        {/* Hero: one full-bleed photo, one quiet line. */}
+        <div className="relative w-full" style={{ aspectRatio: '4 / 5' }}>
+          <Image src="/images/brand/woman-a.jpg" alt="Woman in a brown two-piece workout set" fill priority sizes="(max-width: 672px) 100vw, 672px" style={{ objectFit: 'cover', objectPosition: '50% 30%' }} />
+          <div className="absolute inset-x-0 bottom-0 px-6 pb-7 pt-24" style={{ background: 'linear-gradient(180deg,transparent,rgba(0,0,0,.45))', color: '#fff' }}>
+            <span style={{ ...tiny, display: 'block', opacity: 0.9 }}>Coming soon</span>
+            <span style={{ display: 'block', marginTop: 8, fontSize: 26, fontWeight: 500, letterSpacing: '.02em' }}>The Essentials</span>
+          </div>
+        </div>
 
-      <div className="grid grid-cols-2 gap-x-3 gap-y-6 mt-6">
-        {list.map((it) => {
-          const done = !!saved[it.id]
-          return (
-            <div key={it.id} className="flex flex-col">
-              <div className="flex items-center justify-center rounded-2xl" style={{ aspectRatio: '1 / 1', background: 'rgba(237,231,218,.04)', border: `1px solid ${LINE}` }}>
-                <Icon kind={it.icon} />
-              </div>
-              <span style={{ marginTop: 10, fontFamily: MONO, fontSize: 10, fontWeight: 700, letterSpacing: '.14em', color: MUTE, textTransform: 'uppercase' }}>{it.cat}</span>
-              <span style={{ marginTop: 3, fontSize: 15, fontWeight: 600 }}>{it.name}</span>
-              <span style={{ marginTop: 2, fontSize: 13, color: MUTE }}>{it.line}</span>
-              <button onClick={() => !done && notify(it)} disabled={done} className="nf-press mt-3 rounded-full"
-                style={{ height: 40, fontSize: 13, fontWeight: 600, border: `1px solid ${done ? 'transparent' : LINE}`, background: done ? 'rgba(30,227,138,.12)' : 'transparent', color: done ? '#1EE38A' : INK }}>
-                {done ? "You're on the list ✓" : 'Notify me'}
+        {/* Text-only filters, underline on the open one. */}
+        <nav className="flex justify-center" style={{ gap: 26, padding: '22px 0 6px' }}>
+          {(['All', 'Apparel', 'Gear', 'Supplements'] as const).map((c) => {
+            const on = c === cat
+            return (
+              <button key={c} onClick={() => { hapticTap(); setCat(c) }} aria-pressed={on}
+                style={{ ...tiny, background: 'none', border: 0, padding: '6px 0', color: on ? INKD : SOFTD, fontWeight: on ? 600 : 400, borderBottom: `1px solid ${on ? INKD : 'transparent'}` }}>
+                {c}
               </button>
-            </div>
-          )
-        })}
+            )
+          })}
+        </nav>
+
+        <div className="grid grid-cols-2" style={{ gap: '28px 2px', marginTop: 18 }}>
+          {list.map((it) => {
+            const done = !!saved[it.id]
+            return (
+              <div key={it.id} className="flex flex-col">
+                <div className="relative w-full overflow-hidden" style={{ aspectRatio: '3 / 4', background: TILE }}>
+                  {it.photo
+                    ? <Image src={it.photo} alt={it.name} fill sizes="(max-width: 672px) 50vw, 336px" style={{ objectFit: 'cover', objectPosition: it.pos || '50% 50%' }} />
+                    : <Mark kind={it.mark!} label={it.name} />}
+                </div>
+                <div className="px-4" style={{ paddingTop: 12 }}>
+                  <span style={{ display: 'block', fontSize: 13, fontWeight: 500, letterSpacing: '.04em' }}>{it.name}</span>
+                  <span style={{ display: 'block', fontSize: 12, color: SOFTD, marginTop: 3 }}>{it.detail}</span>
+                  <div className="flex items-center justify-between" style={{ marginTop: 10 }}>
+                    <span style={{ ...tiny, fontSize: 10, color: SOFTD }}>Coming soon</span>
+                    <button onClick={() => !done && notify(it)} disabled={done}
+                      style={{ ...tiny, fontSize: 10, background: 'none', border: 0, padding: '6px 0', color: INKD, fontWeight: 600, borderBottom: done ? '1px solid transparent' : `1px solid ${INKD}` }}>
+                      {done ? 'On the list ✓' : 'Notify me'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        <p className="text-center px-8" style={{ ...tiny, fontSize: 10, color: SOFTD, marginTop: 44, lineHeight: 1.9 }}>Made for women who put everyone else first.</p>
       </div>
     </div>
   )
