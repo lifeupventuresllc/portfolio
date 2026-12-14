@@ -48,6 +48,7 @@ export interface HistoryRow {
 export interface HistoryDetail extends HistoryItem {
   rows: HistoryRow[]
   blocks: Block[]
+  createdAt?: string    // when the session was saved (the moment she finished)
 }
 
 /** The table isn't there yet (056 not run). */
@@ -206,7 +207,7 @@ export async function getHistoryDetail(enrollmentId: string, id: string): Promis
       seen.add(x.name)
       rows.push({ name: x.name, tag: weightLabel(x.name), sets: sets.filter((y) => y.name === x.name).sort((a, c) => a.set - c.set).map((y) => ({ reps: y.reps, lb: y.lb })) })
     }
-    return { id, date: s.done_on as string, title: s.title as string, minutes: s.minutes == null ? null : Number(s.minutes), moves: rows.length, rows, blocks }
+    return { id, date: s.done_on as string, title: s.title as string, minutes: s.minutes == null ? null : Number(s.minutes), moves: rows.length, rows, blocks, createdAt: s.created_at as string }
   }
   const dm = id.match(DAY_ID)
   if (!dm) return null

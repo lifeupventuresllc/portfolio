@@ -97,6 +97,8 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
     setsRef.current = [...setsRef.current.filter((x) => !(x.name === name && x.set === set)), { name, set, reps: repsFor(name, set), ...(lb ? { lb } : {}) }]
   }
   const [saved, setSaved] = useState<'saving' | 'saved' | 'failed'>('saving')
+  // The saved session's id → "See my summary" opens it (2026-12-13).
+  const [sessionId, setSessionId] = useState<string | null>(null)
   const [fixed, setFixed] = useState<Set<string>>(new Set())
   const logForgotten = (m: { name: string; weightLb?: number }, rounds: number) => {
     hapticTap()
@@ -176,7 +178,7 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
     const sessionSave = fetch('/api/plan/workout/session', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title, minutes, blocks, sets: setsRef.current, replayOf: replay?.id }),
-    }).catch(() => {})
+    }).then((r) => r.json()).then((j: { id?: string }) => { if (j?.id) setSessionId(j.id) }).catch(() => {})
     daySave.then((ok) => setSaved(ok ? 'saved' : 'failed'))
     savedRef.current = Promise.all([daySave, sessionSave]).finally(() => broadcastRefresh())
   }
@@ -202,14 +204,14 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
         <h1 className="nf-head" style={{ margin: 0, fontFamily: HEAD, fontStyle: 'italic', fontWeight: 800, fontSize: 58, lineHeight: 0.88, textTransform: 'uppercase' }}>That&apos;s done{hasRealName ? `, ${firstName}` : ''}.</h1>
         <p className="text-[15px] mt-3 mb-5" style={{ color: MUTE }}>You showed up and you finished. That&apos;s the whole game.</p>
         {/* Her history (2026-12-13): the status line follows the real save result. */}
-        <a href="/plan/workout/history" className="nf-press w-full flex items-center gap-3 text-left rounded-[22px] px-4 py-3.5 mb-1" style={{ background: '#0A3124', border: '1px solid rgba(30,227,138,.35)', color: INK }}>
+        <a href={sessionId ? `/plan/workout/history/${sessionId}` : '/plan/workout/history'} className="nf-press w-full flex items-center gap-3 text-left rounded-[22px] px-4 py-3.5 mb-1" style={{ background: '#0A3124', border: '1px solid rgba(30,227,138,.35)', color: INK }}>
           <span className="shrink-0 w-[34px] h-[34px] rounded-full flex items-center justify-center" style={{ background: saved === 'saved' ? '#1EE38A' : 'rgba(237,231,218,.2)' }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={BG} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12l5 5 9-10" /></svg>
           </span>
           <span className="flex-1 min-w-0 flex flex-col gap-0.5">
             <span className="text-[16px] font-bold">{saved === 'saving' ? 'Saving to My workouts…' : saved === 'saved' ? 'Saved to My workouts ✓' : 'Not saved yet. Check your signal.'}</span>
             <span className="text-[13px] truncate" style={{ color: MUTE }}>Today · {title} · {nMoves} move{nMoves === 1 ? '' : 's'}</span>
-            <span className="text-[14px] font-bold" style={{ color: '#FFB21E' }}>See all my workouts ›</span>
+            <span className="text-[14px] font-bold" style={{ color: '#FFB21E' }}>{sessionId ? 'See my summary ›' : 'See all my workouts ›'}</span>
           </span>
         </a>
         {/* Reward Drop (rewards-plan.md phase 2): rolled on the server only
