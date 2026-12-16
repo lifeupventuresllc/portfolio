@@ -48,6 +48,10 @@ export default function StartPlanBar() {
           {busy ? 'OPENING…' : 'START'}
         </button>
       </div>
+      {/* Returning members (2026-12-15, Asa): sign in without the ☰ menu. */}
+      <a href="/login?redirect=/plan" className="nf-press block text-center mt-2 py-1.5" style={{ fontSize: 14, color: 'rgba(237,231,218,.8)' }}>
+        Have an account? <span style={{ color: '#E5A93C', fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>Sign in</span>
+      </a>
     </div>
   )
 }

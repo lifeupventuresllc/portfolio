@@ -435,6 +435,10 @@ function NameWhy(p: Parameters<typeof NewFlow>[0] & { next: () => void }) {
       <div className="relative max-w-md w-full mx-auto px-4 flex-1 flex flex-col" style={{ paddingTop: 'calc(16px + env(safe-area-inset-top))', paddingBottom: 'calc(24px + env(safe-area-inset-bottom))' }}>
         <TopBar left={LEFT.name} cal={null} onBack={p.onExit} onPhoto backLabel="Home" />
         <div className="h-[13vh]" />
+        {/* Returning members (2026-12-15, Asa): skip the questions, sign in. */}
+        <a href="/login?redirect=/plan" className="nf-press self-start mb-3 mx-1 py-1" style={{ fontSize: 14, color: 'rgba(237,231,218,.85)' }}>
+          Have an account? <span style={{ color: C.gold, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>Sign in</span>
+        </a>
         <H1 size={46}>What do we call you?</H1>
         <label htmlFor="nm" className="sr-only">First name</label>
         <input id="nm" value={p.f.name || ''} onChange={(e) => p.setF((s) => ({ ...s, name: e.target.value }))} placeholder="Your first name"
