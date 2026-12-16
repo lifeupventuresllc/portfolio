@@ -14,6 +14,7 @@ import ClientMenu from '@/components/ClientMenu'
 import RebuildPlanButton from '@/components/RebuildPlanButton'
 import { WinBarWorkout } from '@/components/WinBar'
 import ProgressNew, { type DayDot } from './ProgressNew'
+import { listHistory } from '@/lib/workout-history'
 import { buildWeek, blockFor } from '@/lib/week-plan'
 import { getStrength } from '@/lib/strength'
 import { hiitMinutes } from '@/lib/hiit'
@@ -254,6 +255,8 @@ export default async function MyDayBody({ enrollment, user, where, searchParams 
   })
   const workoutsDone = days.filter((d) => d.workout).length
   // Every workout she ever finished → the "My workouts" card (2026-12-13).
+  // Her last 3 finished workouts → small tiles under "My workouts" (2026-12-15).
+  const recentWorkouts = (await listHistory(enrollment.id as string, 60).catch(() => [])).slice(0, 3)
   const allDone = (doneRows || []).filter((r) => { const m = r.measurements as { workout?: boolean; hiit?: boolean } | null; return !!(m?.workout || m?.hiit) }).length
   const workoutsGoal = Math.max(workoutsDone, program?.daysPerWeek || numDays || 3)
   const foodDays = days.filter((d) => d.foodOnTarget).length
@@ -372,7 +375,7 @@ export default async function MyDayBody({ enrollment, user, where, searchParams 
 
         <ProgressViewToggle
           {...(home ? { initialTab: 'garden' as const, remember: false } : {})}
-          garden={<div className="flex flex-col"><ProgressNew days={days} planDays={planDays} block={block} lifts={lifts} workoutsDone={workoutsDone} workoutsGoal={workoutsGoal} allDone={allDone} weightChange={weightChange} startWeight={startWeight} foodDays={foodDays} streak={streak} why={why} wins={wins} shields={shields} /><StartFresh /></div>}
+          garden={<div className="flex flex-col"><ProgressNew days={days} planDays={planDays} block={block} lifts={lifts} workoutsDone={workoutsDone} workoutsGoal={workoutsGoal} allDone={allDone} recent={recentWorkouts} weightChange={weightChange} startWeight={startWeight} foodDays={foodDays} streak={streak} why={why} wins={wins} shields={shields} /><StartFresh /></div>}
           plan={
             // Today (2026-10-25, Asa: "two things today" felt like effort and
             // work) — not a to-do list: everything is already handled for her.

@@ -8,6 +8,7 @@ import { ShieldIcon, FlameIcon } from '@/components/RewardCards'
 import Link from 'next/link'
 import type { PlanDay, PlanBlock } from '@/lib/week-plan'
 import type { LiftTrend } from '@/lib/strength'
+import type { HistoryItem } from '@/lib/workout-history'
 
 // My Day → Progress (2026-10-25, Asa: the old garden/HUD "feels like a video
 // game" — same simple look as the new intake). Her real week at a glance:
@@ -25,8 +26,8 @@ const INK = '#EDE7DA', GOLD = '#E5A93C', MUTE = 'rgba(237,231,218,.72)', APP = '
 const HOT = '#FFB21E', EMERALD = '#1EE38A', CARD = '#0A3124'
 const SOFT = "var(--font-fraunces), 'Fraunces', Georgia, serif"
 
-export default function ProgressNew({ days, planDays, block, lifts, workoutsDone, workoutsGoal, allDone = 0, weightChange, startWeight, foodDays, streak, why, wins = [], shields = 0 }: {
-  days: DayDot[]; planDays?: PlanDay[]; block?: PlanBlock; lifts?: LiftTrend[]; workoutsDone: number; workoutsGoal: number; allDone?: number
+export default function ProgressNew({ days, planDays, block, lifts, workoutsDone, workoutsGoal, allDone = 0, recent = [], weightChange, startWeight, foodDays, streak, why, wins = [], shields = 0 }: {
+  days: DayDot[]; planDays?: PlanDay[]; block?: PlanBlock; lifts?: LiftTrend[]; workoutsDone: number; workoutsGoal: number; allDone?: number; recent?: HistoryItem[]
   weightChange: number | null; startWeight: number | null
   foodDays: number; streak: number; why: { title: string; line: string; lines?: { why: string; talk: string }[] } | null
   wins?: Drop[]; shields?: number
@@ -45,15 +46,33 @@ export default function ProgressNew({ days, planDays, block, lifts, workoutsDone
       </div>
 
       {/* My workouts (2026-12-12, user feedback: "the app doesn't show completed
-          workouts"). One tap to her history + "Do this workout again". */}
-      <Link href="/plan/workout/history" onClick={() => hapticTap()} className="nf-press flex items-center justify-between rounded-2xl px-4"
-        style={{ minHeight: 64, background: CARD, border: '1px solid rgba(30,227,138,.35)', color: INK }}>
-        <span className="flex flex-col">
-          <span style={{ fontSize: 16, fontWeight: 700 }}>My workouts</span>
-          <span style={{ fontSize: 13, color: MUTE }}>{allDone > 0 ? `${allDone} done · do one again` : 'Your finished workouts show up here'}</span>
-        </span>
-        <span aria-hidden style={{ fontSize: 22, color: EMERALD }}>›</span>
-      </Link>
+          workouts"; 2026-12-15 Asa's After-Workout mockup: + her last 3 as tiles).
+          Tap a tile → its summary → "Do this workout again". */}
+      <div className="flex flex-col gap-2">
+        <Link href="/plan/workout/history" onClick={() => hapticTap()} className="nf-press flex items-center justify-between rounded-2xl px-4"
+          style={{ minHeight: 64, background: CARD, border: '1px solid rgba(30,227,138,.35)', color: INK }}>
+          <span className="flex flex-col">
+            <span style={{ fontSize: 16, fontWeight: 700 }}>My workouts</span>
+            <span style={{ fontSize: 13, color: MUTE }}>{allDone > 0 ? `${allDone} done · tap one to do it again` : 'Your finished workouts show up here'}</span>
+          </span>
+          <span aria-hidden style={{ fontSize: 22, color: EMERALD }}>›</span>
+        </Link>
+        {recent.length > 0 && (
+          <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${recent.length}, minmax(0, 1fr))` }}>
+            {recent.map((w) => {
+              const d = new Date(w.date + 'T12:00:00Z')
+              const day = w.date === days.find((x) => x.isToday)?.iso ? 'Today' : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()]
+              return (
+                <Link key={w.id} href={`/plan/workout/history/${encodeURIComponent(w.id)}`} onClick={() => hapticTap()} className="nf-press rounded-xl px-3 py-2.5 flex flex-col min-w-0"
+                  style={{ background: 'rgba(237,231,218,.05)', border: '1px solid rgba(237,231,218,.12)', color: INK }}>
+                  <span className="truncate" style={{ fontSize: 13, fontWeight: 600 }}>{w.title}</span>
+                  <span className="truncate" style={{ fontSize: 11.5, color: MUTE }}>{day}{w.minutes ? ` · ${w.minutes} min` : ''}</span>
+                </Link>
+              )
+            })}
+          </div>
+        )}
+      </div>
 
       {planDays && block ? <MyPlan days={planDays} block={block} /> : (<>
 

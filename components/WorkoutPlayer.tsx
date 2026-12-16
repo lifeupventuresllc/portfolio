@@ -2,18 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import Confetti from '@/components/Confetti'
-import QuickFeedback from '@/components/QuickFeedback'
 import EffortTap from '@/components/EffortTap'
 import type { HomeWeights } from '@/lib/weight-tags'
 import QuickstartGoalAsk from '@/components/QuickstartGoalAsk'
 import WorkoutMusicPlayer from '@/components/WorkoutMusicPlayer'
-import RewardDrop from '@/components/RewardDrop'
 import WorkoutFlow, { type SwapCtx } from '@/components/WorkoutFlow'
+import FinishSummary from '@/components/FinishSummary'
 import TodaySetup from '@/components/TodaySetup'
 import { dayWeight } from '@/lib/weight-tags'
 import { buildBlocks, trimBlocksToTarget, estimateBlocksMinutes, type Block } from '@/lib/workout-blocks'
-import ReminderPrompt from '@/components/ReminderPrompt'
 import { broadcastRefresh, localTodayISO } from '@/lib/useLiveRefresh'
 import { dayLabels } from '@/lib/workout-steps'
 import type { WorkoutProgram } from '@/lib/workout'
@@ -99,6 +96,7 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
   const [saved, setSaved] = useState<'saving' | 'saved' | 'failed'>('saving')
   // The saved session's id → "See my summary" opens it (2026-12-13).
   const [sessionId, setSessionId] = useState<string | null>(null)
+  const [finishedMinutes, setFinishedMinutes] = useState<number | null>(null)
   const [fixed, setFixed] = useState<Set<string>>(new Set())
   const logForgotten = (m: { name: string; weightLb?: number }, rounds: number) => {
     hapticTap()
@@ -173,6 +171,7 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
     // The done day (streak + week, a redo counts too) and the workout itself
     // for her history. The history save fails quietly before migration 056.
     const minutes = Math.max(1, Math.round((Date.now() - startedRef.current) / 60000))
+    setFinishedMinutes(minutes)
     const daySave = fetch('/api/plan/daily', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hiit ? { hiit: true } : { workout: true }) })
       .then((r) => r.ok).catch(() => false)
     const sessionSave = fetch('/api/plan/workout/session', {
@@ -194,30 +193,18 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
   // ---------- Finished ----------
   if (done) {
     return (
-      <div className="max-w-md mx-auto text-center nf-screen pt-10 pb-6 flex flex-col items-center" style={{ color: INK }}>
-        <Confetti fire={done} />
+      <div className="max-w-md mx-auto text-left nf-screen pt-10 pb-6 px-2 flex flex-col items-start" style={{ color: INK }}>
         {/* Done gets its own color (rewards-plan.md §4): an emerald check
             that pops once, so gold stays "go". */}
-        <span className="rw-check w-[72px] h-[72px] rounded-full flex items-center justify-center mb-5">
-          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={BG} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12l5 5 9-10" /></svg>
+        <span className="rw-check w-[52px] h-[52px] rounded-full flex items-center justify-center mb-5">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke={BG} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12l5 5 9-10" /></svg>
         </span>
-        <h1 className="nf-head" style={{ margin: 0, fontFamily: HEAD, fontStyle: 'italic', fontWeight: 800, fontSize: 58, lineHeight: 0.88, textTransform: 'uppercase' }}>That&apos;s done{hasRealName ? `, ${firstName}` : ''}.</h1>
-        <p className="text-[15px] mt-3 mb-5" style={{ color: MUTE }}>You showed up and you finished. That&apos;s the whole game.</p>
-        {/* Her history (2026-12-13): the status line follows the real save result. */}
-        <a href={sessionId ? `/plan/workout/history/${sessionId}` : '/plan/workout/history'} className="nf-press w-full flex items-center gap-3 text-left rounded-[22px] px-4 py-3.5 mb-1" style={{ background: '#0A3124', border: '1px solid rgba(30,227,138,.35)', color: INK }}>
-          <span className="shrink-0 w-[34px] h-[34px] rounded-full flex items-center justify-center" style={{ background: saved === 'saved' ? '#1EE38A' : 'rgba(237,231,218,.2)' }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={BG} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12l5 5 9-10" /></svg>
-          </span>
-          <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-            <span className="text-[16px] font-bold">{saved === 'saving' ? 'Saving to My workouts…' : saved === 'saved' ? 'Saved to My workouts ✓' : 'Not saved yet. Check your signal.'}</span>
-            <span className="text-[13px] truncate" style={{ color: MUTE }}>Today · {title} · {nMoves} move{nMoves === 1 ? '' : 's'}</span>
-            <span className="text-[14px] font-bold" style={{ color: '#FFB21E' }}>{sessionId ? 'See my summary ›' : 'See all my workouts ›'}</span>
-          </span>
-        </a>
-        {/* Reward Drop (rewards-plan.md phase 2): rolled on the server only
-            after this workout's save lands — the reward is always on the
-            other side of the action. */}
-        <RewardDrop saved={savedRef.current} />
+        <h1 className="nf-head" style={{ margin: 0, fontFamily: HEAD, fontStyle: 'italic', fontWeight: 800, fontSize: 46, lineHeight: 0.92, textTransform: 'uppercase' }}>That&apos;s done{hasRealName ? `, ${firstName}` : ''}.</h1>
+        <p className="text-[14px] mt-2 mb-6" style={{ color: MUTE }}>{title} · {saved === 'saving' ? 'saving…' : saved === 'saved' ? 'saved to My workouts' : 'not saved yet, check your signal'}</p>
+        {/* Summary right here (2026-12-15, Asa's After-Workout mockup): numbers,
+            wins, moves, Do this workout again, Share. Reward card and the extra
+            prompts were removed to keep this screen simple. */}
+        <FinishSummary sessionId={sessionId} minutes={finishedMinutes} onHome={() => { savedRef.current.finally(() => router.push('/plan')) }} />
         {!hiit && <div className="w-full mt-6"><EffortTap after={savedRef.current} /></div>}
         {forgotten.length > 0 && (
           <div className="w-full mt-6 text-left rounded-[22px] px-4 py-4" style={{ background: 'rgba(237,231,218,.05)', border: '1px solid rgba(237,231,218,.14)' }}>
@@ -234,7 +221,6 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
             </div>
           </div>
         )}
-        {!isGuest && <div className="w-full mt-6"><ReminderPrompt trigger /></div>}
         {isGuest && !saveHidden && (
           <div className="w-full mt-6 rounded-[22px] px-5 py-5" style={{ background: 'rgba(229,169,60,.12)', border: '1px solid rgba(229,169,60,.4)' }}>
             <p className="text-base font-bold">You did it. Tomorrow&apos;s is made for you.</p>
@@ -243,8 +229,6 @@ export default function WorkoutPlayer({ program, firstName, hasRealName = true, 
             <button onClick={() => setSaveHidden(true)} className="mt-3 text-xs underline underline-offset-4" style={{ color: 'rgba(237,231,218,.5)' }}>Not now</button>
           </div>
         )}
-        <button onClick={() => { savedRef.current.finally(() => router.push('/plan')) }} className="rw-cta nf-press w-full h-16 rounded-full mt-6 uppercase" style={{ ...pill, background: GOLD, color: BG, fontSize: 16 }}>Home</button>
-        <QuickFeedback category="workout" context={`${labels[dayIdx]} · day ${dayIdx + 1}`} dark reviewGate emphasize />
       </div>
     )
   }
