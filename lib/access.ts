@@ -8,12 +8,17 @@ export const APP_PRICE = { lookupKey: 'lyfe-up-app-1099', cents: 1099, name: 'Ly
 // retrying — keep her in while it retries.
 const PAID = new Set(['active', 'trialing', 'past_due'])
 
+// Test accounts never hit the paywall (2026-12-15, Asa: the standing test
+// account — fitnesstesasaluke@gmail.com, see CLAUDE.md — was asked to pay).
+const TEST_ACCOUNTS = new Set(['a756cda3-5ed1-4906-9450-d60e4c72916a'])
+
 export type Access =
   | { state: 'paid' }
   | { state: 'trial'; endsAt: string }
   | { state: 'locked' }
 
 export async function getAccess(userId: string): Promise<Access> {
+  if (TEST_ACCOUNTS.has(userId)) return { state: 'paid' }
   const svc = createServiceClient()
   const { data: p } = await svc
     .from('profiles')
