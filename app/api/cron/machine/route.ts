@@ -5,6 +5,8 @@ import { coldCapFor, laDay, shouldPauseCold } from '@/lib/mm/engine'
 import { nextOpenSlot } from '@/lib/mm/content'
 
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store' // never answer from a saved copy (accounts list went stale)
+export const revalidate = 0
 export const maxDuration = 300
 
 // Marketing Machine heartbeat — called hourly by Supabase pg_cron (Vercel's own

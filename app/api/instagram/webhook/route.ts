@@ -6,6 +6,8 @@ import { suggestedReply, type Settings } from '@/lib/mm/engine'
 import { GRAPH } from '@/lib/mm/instagram'
 
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store' // never answer from a saved copy (accounts list went stale)
+export const revalidate = 0
 
 // Instagram webhook (Meta app → Instagram → Webhooks: comments, messages, mentions).
 // Does ONLY what Instagram allows software to do: answer people who reached out
