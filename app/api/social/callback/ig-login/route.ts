@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   if (!code || !state || state !== req.cookies.get('ig_oauth_state')?.value) return back('ig=error&why=state')
 
   const r = await igExchangeCode(code)
-  if ('error' in r) return back(`ig=error&why=${encodeURIComponent(r.error.slice(0, 80))}`)
+  if ('error' in r) return back(`ig=error&why=${encodeURIComponent(r.error.slice(0, 300))}`)
 
   const svc = createServiceClient()
   // One active row per handle; every shared account stays connected side by side.

@@ -35,17 +35,22 @@ export async function igExchangeCode(code: string): Promise<{ accounts: IgConnec
     const ig = pg.instagram_business_account
     if (ig?.id && ig.username) accounts.push({ token: pg.access_token || userToken, userId: String(ig.id), username: String(ig.username).toLowerCase(), pageId: String(pg.id), expiresAt })
   }
-  // 2) Fallback: Instagram accounts granted directly (read from the token's granted targets).
-  if (!accounts.length) {
-    const dbg = await getJson(`${GRAPH}/debug_token?input_token=${userToken}&access_token=${id}|${secret}`)
-    const ids = new Set<string>()
-    for (const g of dbg.data?.granular_scopes || []) if (String(g.scope).startsWith('instagram_')) for (const t of g.target_ids || []) ids.add(String(t))
-    for (const igId of Array.from(ids)) {
-      const me = await getJson(`${GRAPH}/${igId}?fields=id,username&access_token=${userToken}`)
-      if (me.username) accounts.push({ token: userToken, userId: String(me.id), username: String(me.username).toLowerCase(), pageId: null, expiresAt })
-    }
+  // 2) Instagram accounts granted directly (the token's granted targets).
+  const dbg = !accounts.length ? await getJson(`${GRAPH}/debug_token?input_token=${userToken}&access_token=${id}|${secret}`) : null
+  const ids = new Set<string>()
+  for (const g of dbg?.data?.granular_scopes || []) if (String(g.scope).startsWith('instagram_')) for (const t of g.target_ids || []) ids.add(String(t))
+  // 3) Instagram accounts of the businesses this login belongs to.
+  const biz = !accounts.length && !ids.size ? await getJson(`${GRAPH}/me/businesses?fields=instagram_accounts{id,username},owned_instagram_accounts{id,username}&access_token=${userToken}`) : null
+  for (const b of biz?.data || []) for (const list of [b.instagram_accounts?.data, b.owned_instagram_accounts?.data]) for (const ig of list || []) if (ig?.id) ids.add(String(ig.id))
+  for (const igId of Array.from(ids)) {
+    const me = await getJson(`${GRAPH}/${igId}?fields=id,username&access_token=${userToken}`)
+    if (me.username && !accounts.some((a) => a.userId === String(me.id))) accounts.push({ token: userToken, userId: String(me.id), username: String(me.username).toLowerCase(), pageId: null, expiresAt })
   }
-  return accounts.length ? { accounts } : { error: pages.error?.message || 'no Instagram account was shared — pick @lyfeupfitness on the Meta screen' }
+  if (accounts.length) return { accounts }
+  // Nothing found: say what Meta answered (no tokens) so the next fix is quick.
+  const note = (j: { data?: unknown[]; error?: { message?: string } } | null) => (j ? (j.error?.message ? `err:${j.error.message.slice(0, 60)}` : `${(j.data || []).length}`) : '-')
+  const scopes = (dbg?.data?.granular_scopes || []).map((g: { scope: string; target_ids?: string[] }) => `${g.scope}:${(g.target_ids || []).length}`).join(',')
+  return { error: `no Instagram account found (pages ${note(pages)}; scopes ${scopes || note(dbg && { error: dbg.error })}; biz ${note(biz)})` }
 }
 
 // System-user tokens never expire; nothing to refresh (kept so callers stay simple).
