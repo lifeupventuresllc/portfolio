@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
     if ('id' in r) { await svc.from('scheduled_posts').update({ status: 'published', published_at: new Date().toISOString(), published_id: r.id, error_message: null }).eq('id', post.id); published.push(post.id) }
     else { await svc.from('scheduled_posts').update({ status: 'failed', error_message: r.error.slice(0, 500) }).eq('id', post.id); failed.push(post.id) }
   }
-  out.published = published.length; out.failed = failed.length
+  out.published = published.length; out.failed = failed.length; out.due = (due || []).length; out.accounts = (accts || []).map((a) => a.handle)
 
   // ---- 2. refresh tokens that expire within 10 days ----
   let refreshed = 0
