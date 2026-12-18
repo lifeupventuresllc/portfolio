@@ -44,15 +44,17 @@ export async function igExchangeCode(code: string): Promise<{ accounts: IgConnec
   for (const b of biz?.data || []) for (const list of [b.instagram_accounts?.data, b.owned_instagram_accounts?.data]) for (const ig of list || []) if (ig?.id) ids.add(String(ig.id))
   // 4) Known accounts (env INSTAGRAM_ACCOUNT_IDS, comma list) — the login grants "all assets" without naming them.
   for (const k of (process.env.INSTAGRAM_ACCOUNT_IDS || '').split(',').map((x) => x.trim()).filter(Boolean)) ids.add(k)
+  const lookups: string[] = []
   for (const igId of Array.from(ids)) {
     const me = await getJson(`${GRAPH}/${igId}?fields=id,username&access_token=${userToken}`)
+    if (!me.username) lookups.push(`${igId}:${me.error?.message?.slice(0, 80) || 'no username'}`)
     if (me.username && !accounts.some((a) => a.userId === String(me.id))) accounts.push({ token: userToken, userId: String(me.id), username: String(me.username).toLowerCase(), pageId: null, expiresAt })
   }
   if (accounts.length) return { accounts }
   // Nothing found: say what Meta answered (no tokens) so the next fix is quick.
   const note = (j: { data?: unknown[]; error?: { message?: string } } | null) => (j ? (j.error?.message ? `err:${j.error.message.slice(0, 60)}` : `${(j.data || []).length}`) : '-')
   const scopes = (dbg?.data?.granular_scopes || []).map((g: { scope: string; target_ids?: string[] }) => `${g.scope}:${(g.target_ids || []).length}`).join(',')
-  return { error: `no Instagram account found (pages ${note(pages)}; scopes ${scopes || note(dbg && { error: dbg.error })}; biz ${note(biz)})` }
+  return { error: `no Instagram account found (pages ${note(pages)}; scopes ${scopes || note(dbg && { error: dbg.error })}; biz ${note(biz)}; ids ${ids.size} ${lookups.join(' | ')})` }
 }
 
 // System-user tokens never expire; nothing to refresh (kept so callers stay simple).
