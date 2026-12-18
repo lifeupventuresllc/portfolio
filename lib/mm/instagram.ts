@@ -42,6 +42,8 @@ export async function igExchangeCode(code: string): Promise<{ accounts: IgConnec
   // 3) Instagram accounts of the businesses this login belongs to.
   const biz = !accounts.length && !ids.size ? await getJson(`${GRAPH}/me/businesses?fields=instagram_accounts{id,username},owned_instagram_accounts{id,username}&access_token=${userToken}`) : null
   for (const b of biz?.data || []) for (const list of [b.instagram_accounts?.data, b.owned_instagram_accounts?.data]) for (const ig of list || []) if (ig?.id) ids.add(String(ig.id))
+  // 4) Known accounts (env INSTAGRAM_ACCOUNT_IDS, comma list) — the login grants "all assets" without naming them.
+  for (const k of (process.env.INSTAGRAM_ACCOUNT_IDS || '').split(',').map((x) => x.trim()).filter(Boolean)) ids.add(k)
   for (const igId of Array.from(ids)) {
     const me = await getJson(`${GRAPH}/${igId}?fields=id,username&access_token=${userToken}`)
     if (me.username && !accounts.some((a) => a.userId === String(me.id))) accounts.push({ token: userToken, userId: String(me.id), username: String(me.username).toLowerCase(), pageId: null, expiresAt })
