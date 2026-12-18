@@ -3,6 +3,7 @@ import crypto from 'crypto'
 import { createServiceClient } from '@/lib/supabase/server'
 import { COMMENT_KEYWORDS, LINK_FULL, OPENERS, PUBLIC_COMMENT_REPLY, REPLIES, classifyReply, type Account } from '@/lib/mm/messages'
 import { suggestedReply, type Settings } from '@/lib/mm/engine'
+import { GRAPH } from '@/lib/mm/instagram'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +13,6 @@ export const dynamic = 'force-dynamic'
 // account with env IG_AUTOREPLY_ACCOUNTS="lyfeupfitness,_asaluke" — leave an account
 // out while ManyChat handles it, so she never gets two replies.
 
-const GRAPH = 'https://graph.instagram.com/v21.0'
 const autoOn = (a: string) => (process.env.IG_AUTOREPLY_ACCOUNTS || '').split(',').map((s) => s.trim()).includes(a)
 
 export async function GET(req: NextRequest) {
@@ -23,11 +23,13 @@ export async function GET(req: NextRequest) {
   return new NextResponse('forbidden', { status: 403 })
 }
 
-type Acct = { handle: string; ig_user_id: string; access_token: string }
+type Acct = { handle: string; ig_user_id: string; access_token: string; account_id: string | null }
 type Svc = ReturnType<typeof createServiceClient>
 
 async function sendDm(a: Acct, recipient: Record<string, string>, text: string) {
-  const r = await fetch(`${GRAPH}/${a.ig_user_id}/messages`, {
+  // Facebook-login accounts send DMs through their linked Page (Page token).
+  const sender = a.account_id && a.account_id !== a.ig_user_id ? a.account_id : 'me'
+  const r = await fetch(`${GRAPH}/${sender}/messages`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${a.access_token}` },
     body: JSON.stringify({ recipient, message: { text } }),
   }).then((x) => x.json()).catch(() => ({}))
@@ -67,7 +69,7 @@ export async function POST(req: NextRequest) {
   }
   const body = JSON.parse(raw || '{}')
   const svc = createServiceClient()
-  const { data: accts } = await svc.from('social_accounts').select('handle, ig_user_id, access_token').eq('platform', 'instagram').eq('active', true).eq('api', 'instagram')
+  const { data: accts } = await svc.from('social_accounts').select('handle, ig_user_id, access_token, account_id').eq('platform', 'instagram').eq('active', true).eq('api', 'instagram')
   const byId = new Map((accts || []).map((a) => [String(a.ig_user_id), a as Acct]))
   const s = await settingsOf(svc)
 

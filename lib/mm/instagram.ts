@@ -1,42 +1,57 @@
-// Instagram API with Instagram Login (graph.instagram.com) — lets ONE Meta app
-// connect BOTH @lyfeupfitness and @_asaluke without Facebook Pages.
-// Needs env INSTAGRAM_APP_ID + INSTAGRAM_APP_SECRET (from the Meta app's
-// "Instagram" product → "API setup with Instagram login").
+// Instagram API through Facebook Login for Business ("Unified login") — new Meta apps
+// can no longer use plain Instagram Login. One login can hand over BOTH
+// @lyfeupfitness and @_asaluke (each linked to a Facebook Page in the portfolio).
+// Needs env INSTAGRAM_APP_ID + INSTAGRAM_APP_SECRET (Meta app "Lyfe Up Content" →
+// App settings → Basic) and optional INSTAGRAM_CONFIG_ID (the login configuration).
+// The configuration hands out system-user tokens that never expire.
 
-const GRAPH = 'https://graph.instagram.com/v21.0'
-
-export const IG_SCOPES = [
-  'instagram_business_basic',
-  'instagram_business_content_publish',
-  'instagram_business_manage_comments',
-  'instagram_business_manage_messages',
-].join(',')
+export const GRAPH = 'https://graph.facebook.com/v21.0'
+const CONFIG_ID = () => process.env.INSTAGRAM_CONFIG_ID || '1500283308728033'
 
 export const igConfigured = () => !!(process.env.INSTAGRAM_APP_ID && process.env.INSTAGRAM_APP_SECRET)
 // Fixed to www: the apex redirects, and Meta needs the exact registered address.
 const redirectUri = () => 'https://www.asaluke.io/api/social/callback/ig-login'
 
 export function igLoginUrl(state: string): string {
-  const p = new URLSearchParams({ client_id: process.env.INSTAGRAM_APP_ID || '', redirect_uri: redirectUri(), response_type: 'code', scope: IG_SCOPES, state, force_reauth: 'true' })
-  return `https://www.instagram.com/oauth/authorize?${p}`
+  const p = new URLSearchParams({ client_id: process.env.INSTAGRAM_APP_ID || '', config_id: CONFIG_ID(), redirect_uri: redirectUri(), response_type: 'code', override_default_response_type: 'true', state })
+  return `https://www.facebook.com/v21.0/dialog/oauth?${p}`
 }
 
-export async function igExchangeCode(code: string): Promise<{ token: string; userId: string; username: string; expiresAt: string } | { error: string }> {
-  const short = await fetch('https://api.instagram.com/oauth/access_token', {
-    method: 'POST',
-    body: new URLSearchParams({ client_id: process.env.INSTAGRAM_APP_ID || '', client_secret: process.env.INSTAGRAM_APP_SECRET || '', grant_type: 'authorization_code', redirect_uri: redirectUri(), code }),
-  }).then((r) => r.json()).then((j) => j?.data?.[0] ?? j).catch((e) => ({ error_message: String(e) }))
-  if (!short.access_token) return { error: short.error_message || 'token exchange failed' }
-  const long = await fetch(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: 'ig_exchange_token', client_secret: process.env.INSTAGRAM_APP_SECRET || '', access_token: short.access_token })}`).then((r) => r.json()).catch(() => ({}))
-  const token = long.access_token || short.access_token
-  const me = await fetch(`${GRAPH}/me?fields=user_id,username&access_token=${token}`).then((r) => r.json()).catch(() => ({}))
-  if (!me.username) return { error: me.error?.message || 'could not read the account name' }
-  return { token, userId: String(me.user_id || short.user_id), username: String(me.username).toLowerCase(), expiresAt: new Date(Date.now() + (long.expires_in || 3600) * 1000).toISOString() }
+export type IgConnected = { token: string; userId: string; username: string; pageId: string | null; expiresAt: string | null }
+
+const getJson = (url: string) => fetch(url).then((r) => r.json()).catch((e) => ({ error: { message: String(e) } }))
+
+export async function igExchangeCode(code: string): Promise<{ accounts: IgConnected[] } | { error: string }> {
+  const id = process.env.INSTAGRAM_APP_ID || '', secret = process.env.INSTAGRAM_APP_SECRET || ''
+  const tok = await getJson(`${GRAPH}/oauth/access_token?${new URLSearchParams({ client_id: id, client_secret: secret, redirect_uri: redirectUri(), code })}`)
+  if (!tok.access_token) return { error: tok.error?.message || 'token exchange failed' }
+  const userToken: string = tok.access_token
+  const expiresAt = tok.expires_in ? new Date(Date.now() + tok.expires_in * 1000).toISOString() : null
+  const accounts: IgConnected[] = []
+
+  // 1) Pages she granted, each with its linked Instagram account + a Page token (needed for DMs).
+  const pages = await getJson(`${GRAPH}/me/accounts?fields=id,access_token,instagram_business_account{id,username}&limit=50&access_token=${userToken}`)
+  for (const pg of pages.data || []) {
+    const ig = pg.instagram_business_account
+    if (ig?.id && ig.username) accounts.push({ token: pg.access_token || userToken, userId: String(ig.id), username: String(ig.username).toLowerCase(), pageId: String(pg.id), expiresAt })
+  }
+  // 2) Fallback: Instagram accounts granted directly (read from the token's granted targets).
+  if (!accounts.length) {
+    const dbg = await getJson(`${GRAPH}/debug_token?input_token=${userToken}&access_token=${id}|${secret}`)
+    const ids = new Set<string>()
+    for (const g of dbg.data?.granular_scopes || []) if (String(g.scope).startsWith('instagram_')) for (const t of g.target_ids || []) ids.add(String(t))
+    for (const igId of Array.from(ids)) {
+      const me = await getJson(`${GRAPH}/${igId}?fields=id,username&access_token=${userToken}`)
+      if (me.username) accounts.push({ token: userToken, userId: String(me.id), username: String(me.username).toLowerCase(), pageId: null, expiresAt })
+    }
+  }
+  return accounts.length ? { accounts } : { error: pages.error?.message || 'no Instagram account was shared — pick @lyfeupfitness on the Meta screen' }
 }
 
+// System-user tokens never expire; nothing to refresh (kept so callers stay simple).
 export async function igRefresh(token: string): Promise<{ token: string; expiresAt: string } | null> {
-  const r = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${token}`).then((x) => x.json()).catch(() => ({}))
-  return r.access_token ? { token: r.access_token, expiresAt: new Date(Date.now() + (r.expires_in || 0) * 1000).toISOString() } : null
+  void token
+  return null
 }
 
 export type IgKind = 'reel' | 'story' | 'feed'

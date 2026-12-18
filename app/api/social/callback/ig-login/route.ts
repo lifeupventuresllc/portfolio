@@ -15,14 +15,16 @@ export async function GET(req: NextRequest) {
   if ('error' in r) return back(`ig=error&why=${encodeURIComponent(r.error.slice(0, 80))}`)
 
   const svc = createServiceClient()
-  // One active row per handle; both accounts stay connected side by side.
-  await svc.from('social_accounts').update({ active: false }).eq('platform', 'instagram').eq('handle', r.username)
-  const { error } = await svc.from('social_accounts').insert({
-    platform: 'instagram', api: 'instagram', handle: r.username, account_name: r.username, account_id: r.userId,
-    ig_user_id: r.userId, access_token: r.token, token_expires_at: r.expiresAt, active: true,
-  })
-  if (error) return back(`ig=error&why=${encodeURIComponent(error.message.slice(0, 80))}`)
-  const res = back(`ig=connected&account=${encodeURIComponent(r.username)}`)
+  // One active row per handle; every shared account stays connected side by side.
+  for (const a of r.accounts) {
+    await svc.from('social_accounts').update({ active: false }).eq('platform', 'instagram').eq('handle', a.username)
+    const { error } = await svc.from('social_accounts').insert({
+      platform: 'instagram', api: 'instagram', handle: a.username, account_name: a.username, account_id: a.pageId || a.userId,
+      ig_user_id: a.userId, access_token: a.token, token_expires_at: a.expiresAt, active: true,
+    })
+    if (error) return back(`ig=error&why=${encodeURIComponent(error.message.slice(0, 80))}`)
+  }
+  const res = back(`ig=connected&account=${encodeURIComponent(r.accounts.map((a) => a.username).join(', '))}`)
   res.cookies.delete('ig_oauth_state')
   return res
 }
