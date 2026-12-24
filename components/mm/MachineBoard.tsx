@@ -26,7 +26,7 @@ const la = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'A
 
 export default function MachineBoard({ setup, flash }: { setup: SetupItem[]; flash: { ig: string; account: string; why: string } | null }) {
   const [account, setAccount] = useState('lyfeupfitness')
-  const [tab, setTab] = useState<'today' | 'people' | 'content' | 'settings'>('today')
+  const [tab, setTab] = useState<'today' | 'people' | 'content' | 'research' | 'settings'>('today')
   const [stats, setStats] = useState<Stats | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [queueCount, setQueueCount] = useState(0)
@@ -95,7 +95,7 @@ export default function MachineBoard({ setup, flash }: { setup: SetupItem[]; fla
           ))}
         </div>
         <div role="tablist" aria-label="Section" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {(['today', 'people', 'content', 'settings'] as const).map((t) => (
+          {(['today', 'people', 'content', 'research', 'settings'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} style={{ height: 40, padding: '0 16px', borderRadius: 20, border: `1px solid ${tab === t ? GOLD : LINE}`, background: tab === t ? GOLD : 'transparent', color: tab === t ? BG : INK, fontWeight: 600, cursor: 'pointer', textTransform: 'capitalize' }}>{t === 'people' ? 'Add people' : t}</button>
           ))}
         </div>
@@ -105,6 +105,7 @@ export default function MachineBoard({ setup, flash }: { setup: SetupItem[]; fla
         {tab === 'today' && <Today stats={stats} queueCount={queueCount} />}
         {tab === 'people' && <AddPeople account={account} onDone={(m) => { setNote(m); load() }} post={post} />}
         {tab === 'content' && <Content account={account} posts={posts} onDone={(m) => { setNote(m); load() }} post={post} />}
+        {tab === 'research' && <ResearchTab />}
         {tab === 'settings' && settings && <SettingsBox s={settings} onDone={(m) => { setNote(m); load() }} post={post} />}
       </div>
     </main>
@@ -265,5 +266,77 @@ function SettingsBox({ s, onDone, post }: { s: Settings; onDone: (m: string) => 
       </div>
       {s.cold_paused && s.pause_reason && <div style={{ fontSize: 13, color: RED }}>Paused: {s.pause_reason}</div>}
     </section>
+  )
+}
+
+// ---- Research (lib/mm/research.ts): what top niche posts talk about → 5 new ideas ----
+type RTheme = { topic: string; need: string; angle: string; posts: number }
+type RIdea = { title: string; hook: string; film: string; clips: string[]; caption: string; higgsfield: string }
+type RPost = { tag: string; caption: string; likes: number; comments: number; link: string }
+type RReport = { ranAt: string; hashtags: string[]; posts: RPost[]; themes: RTheme[]; ideas: RIdea[]; notes: string[] }
+
+function ResearchTab() {
+  const [r, setR] = useState<RReport | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [copied, setCopied] = useState('')
+  useEffect(() => { fetch('/api/admin/mm/research').then((x) => x.json()).then((j) => setR(j.research || null)).catch(() => {}) }, [])
+  async function run() {
+    setBusy(true); setMsg('Reading the top posts and writing ideas… about a minute.')
+    const res = await fetch('/api/admin/mm/research', { method: 'POST' }).catch(() => null)
+    const j = res ? await res.json().catch(() => ({})) : {}
+    if (res?.ok && j.research) { setR(j.research); setMsg('') } else setMsg(j.error || 'Did not work. Try again.')
+    setBusy(false)
+  }
+  const copy = async (text: string, id: string) => { await navigator.clipboard.writeText(text).catch(() => {}); setCopied(id); setTimeout(() => setCopied(''), 1500) }
+  const small = { fontSize: 13, color: DIM, lineHeight: 1.5 }
+  const copyBtn = (text: string, id: string, label: string) => (
+    <button onClick={() => copy(text, id)} style={{ height: 34, padding: '0 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'transparent', color: copied === id ? GREEN : INK, fontSize: 13, cursor: 'pointer' }}>{copied === id ? 'Copied' : label}</button>
+  )
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={card}>
+        <b>Research: what&apos;s working in our niche</b>
+        <span style={small}>Reads the top posts on our hashtags, finds what they talk about, and writes 5 new ideas our way. Each idea = film 1 video, cut 3 clips. Runs every Monday by itself.</span>
+        <button style={{ ...goldBtn, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={run}>{busy ? 'Working…' : 'Run now'}</button>
+        {msg && <span style={small}>{msg}</span>}
+        {r && <span style={small}>Last run {la(r.ranAt)} · {r.hashtags.map((h) => '#' + h).join(' ')}</span>}
+      </div>
+      {r && (
+        <>
+          <div style={card}>
+            <b>What they talk about</b>
+            {r.themes.map((t, i) => (
+              <div key={i} style={{ borderTop: i ? `1px solid ${LINE}` : 'none', paddingTop: i ? 10 : 0 }}>
+                <div style={{ fontWeight: 600 }}>{t.topic} <span style={{ color: DIM, fontWeight: 400 }}>· ~{t.posts} posts</span></div>
+                <div style={small}>Her need: {t.need}</div>
+                <div style={small}>Their angle: {t.angle}</div>
+              </div>
+            ))}
+          </div>
+          <b style={{ marginTop: 4 }}>5 new ideas for us</b>
+          {r.ideas.map((d, i) => (
+            <div key={i} style={card}>
+              <div style={{ fontWeight: 700, fontSize: 17 }}>{i + 1}. {d.title}</div>
+              <div style={{ color: GOLD, fontWeight: 600 }}>&ldquo;{d.hook}&rdquo;</div>
+              <div style={small}><b style={{ color: INK }}>Film:</b> {d.film}</div>
+              <div style={small}><b style={{ color: INK }}>3 clips:</b>{d.clips.map((c, k) => <div key={k}>{k + 1}) {c}</div>)}</div>
+              <div style={{ ...small, whiteSpace: 'pre-wrap' }}><b style={{ color: INK }}>Caption:</b> {d.caption}</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {copyBtn(d.caption, `c${i}`, 'Copy caption')}
+                {copyBtn(d.higgsfield, `h${i}`, 'Copy Higgsfield prompt')}
+              </div>
+            </div>
+          ))}
+          <details style={card}>
+            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Top posts we read ({r.posts.length})</summary>
+            {r.posts.map((p, i) => (
+              <div key={i} style={small}>#{p.tag} · {p.likes} likes · {p.comments} comments · <a href={p.link} target="_blank" rel="noreferrer" style={{ color: GOLD }}>open</a><br />{p.caption.slice(0, 160)}{p.caption.length > 160 ? '…' : ''}</div>
+            ))}
+          </details>
+          {r.notes.length > 0 && <span style={small}>Notes: {r.notes.join(' · ')}</span>}
+        </>
+      )}
+    </div>
   )
 }

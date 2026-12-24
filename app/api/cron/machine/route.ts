@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { igPublish, igRefresh, type IgKind } from '@/lib/mm/instagram'
 import { coldCapFor, laDay, shouldPauseCold } from '@/lib/mm/engine'
 import { nextOpenSlot, refillQueue } from '@/lib/mm/content'
+import { readResearch, runResearch } from '@/lib/mm/research'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store' // never answer from a saved copy (accounts list went stale)
@@ -61,6 +62,15 @@ export async function GET(req: NextRequest) {
     try { queued += await refillQueue(svc, String(a.handle), now) } catch { /* next run tries again */ }
   }
   out.queued = queued
+
+  // ---- 1c. weekly research (Mondays, LA time): top niche posts → 5 new ideas ----
+  if (new Date().toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short' }) === 'Mon' && Date.now() - started < 90e3) {
+    const last = await readResearch(svc).catch(() => null)
+    if (!last || Date.now() - Date.parse(last.ranAt) > 6 * 864e5) {
+      const r = await runResearch(svc).catch((e) => ({ error: String(e) }))
+      out.research = 'error' in r ? r.error : `${r.ideas.length} ideas`
+    }
+  }
 
   // ---- 2. refresh tokens that expire within 10 days ----
   let refreshed = 0
