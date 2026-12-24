@@ -6,7 +6,13 @@
 //   note '__reflect__'  measurements { mood: 1-5, helped: string[], blockers: string[] }
 //   note '__focus__'    measurements { week: 'YYYY-MM-DD' (Monday), focus: string }
 // so no migration is needed. Every reader of challenge_progress filters by note.
-import { addDaysISO } from '@/lib/localdate'
+// Own copy of the day math: this file is also used in the browser, and
+// lib/localdate.ts reads server cookies.
+function addDaysISO(isoDate: string, delta: number): string {
+  const d = new Date(isoDate + 'T00:00:00Z')
+  d.setUTCDate(d.getUTCDate() + delta)
+  return d.toISOString().slice(0, 10)
+}
 
 export const FACES = ['😣', '😕', '😐', '🙂', '😄'] as const
 
