@@ -121,7 +121,8 @@ export async function refillQueue(svc: Svc, account: string, now: Date, max = 2)
     const pick = Array.from(lib.values()).sort((a, b) => a.last - b.last)[0]
     const { row } = pick
     const keyword = row.keyword || 'READY'
-    const about = row.source_note || (pick.captions[0] || '').split('\n')[0] || 'a Lyfe Up Fitness video'
+    // Describe the video from a real past caption (internal notes use names like "6 PM Spiral").
+    const about = (pick.captions[pick.captions.length - 1] || '').split('\n').slice(0, 3).join(' ') || 'a Lyfe Up Fitness meal video'
     const avoid = pick.captions.map((c: string) => c.split('\n')[0]).join(' | ')
     const w = await writeCaption(`${about}\n(Write a NEW caption with a different hook than these past ones: ${avoid}. Do not name a day of the week. Never use internal video names like "6 PM Spiral" or "Teacher". Mention that Lyfe Up picks the meal for her.)`, row.pillar || 'meal', keyword)
     if (!w) break // no caption writer: leave the queue as is rather than repeat old text
