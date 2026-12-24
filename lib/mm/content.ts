@@ -123,7 +123,7 @@ export async function refillQueue(svc: Svc, account: string, now: Date, max = 2)
     const keyword = row.keyword || 'READY'
     const about = row.source_note || (pick.captions[0] || '').split('\n')[0] || 'a Lyfe Up Fitness video'
     const avoid = pick.captions.map((c: string) => c.split('\n')[0]).join(' | ')
-    const w = await writeCaption(`${about}\n(Write a NEW caption with a different hook than these past ones: ${avoid})`, row.pillar || 'meal', keyword)
+    const w = await writeCaption(`${about}\n(Write a NEW caption with a different hook than these past ones: ${avoid}. Do not name a day of the week. Never use internal video names like "6 PM Spiral" or "Teacher". Mention that Lyfe Up picks the meal for her.)`, row.pillar || 'meal', keyword)
     if (!w) break // no caption writer: leave the queue as is rather than repeat old text
     const at = nextOpenSlot('reel', taken, now)
     const { error } = await svc.from('scheduled_posts').insert({
