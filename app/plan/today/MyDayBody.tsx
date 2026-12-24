@@ -22,7 +22,9 @@ import { buildLiveProgram } from '@/lib/live-program'
 import { REST_DAY_TITLE } from '@/lib/rest-rule'
 import { streakDetail } from '@/lib/streak'
 import { loadDrops, shieldDatesFrom, winsFrom } from '@/lib/reward-drop'
-import { getTimezone, localMondayIndex, localDateISO, localDayNumber, currentWeekNumber } from '@/lib/localdate'
+import { getTimezone, localMondayIndex, localDateISO, localDayNumber, localHourNumber, currentWeekNumber } from '@/lib/localdate'
+import ReflectCard from '@/components/ReflectCard'
+import { weekStart } from '@/lib/reflection'
 import { affirmationForDay } from '@/lib/affirmations'
 import { assessLifePattern, messageForPattern } from '@/lib/fos/pattern'
 import { assessStructuralPattern, messageForStructural } from '@/lib/fos/plan-evolution'
@@ -323,6 +325,13 @@ export default async function MyDayBody({ enrollment, user, where, searchParams 
   const winMinutes = todayAdjustment?.workoutChange?.toMinutes || (program?.track === 'home' ? Number(program.home?.minutes.match(/\d+/)?.[0]) || null : null)
   const onTrack = workoutDoneToday || showedUpToday || (calBudget != null && loggedCalories > 0 && loggedCalories <= calBudget * 1.1)
 
+  // Daily Follow-up (lib/reflection.ts): evening card, Sunday week link.
+  const { data: reflectRows } = await svc.from('challenge_progress').select('logged_on')
+    .eq('enrollment_id', enrollment.id).eq('note', '__reflect__').gte('logged_on', weekStart(todayIso)).lte('logged_on', todayIso)
+  const reflectedToday = (reflectRows || []).some((r) => r.logged_on === todayIso)
+  const reflectSunday = localMondayIndex(tz) === 6
+  const reflectShow = localHourNumber(tz) >= 17
+
   // Her self-talk comes from her own why (2026-10-29); general lines only if she gave none.
   const selfTalk = selfTalkForDay(fd.payoffs, fd.why_own, localDayNumber(tz)) || affirmationForDay(localDayNumber(tz))
   return (
@@ -369,6 +378,8 @@ export default async function MyDayBody({ enrollment, user, where, searchParams 
             <p className="mt-1 text-balance" style={{ margin: 0, fontFamily: HEAD, fontStyle: 'italic', fontWeight: 800, fontSize: 22, lineHeight: 1.05, color: INK }}>&ldquo;{selfTalk}&rdquo;</p>
           </div>
         )}
+
+        <ReflectCard firstName={firstName} doneToday={reflectedToday} daysThisWeek={(reflectRows || []).length} show={reflectShow} sunday={reflectSunday} />
 
         {patternMessage && <LifePatternCard title={patternMessage.title} body={patternMessage.body} showWorkoutAction={showWorkoutAction} moves={dipMoves} />}
         {structuralMessage && <PlanEvolutionCard title={structuralMessage.title} body={structuralMessage.body} />}
