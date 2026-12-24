@@ -97,7 +97,24 @@ export async function readResearch(svc: Svc): Promise<Research | null> {
   try { return JSON.parse(await data.text()) as Research } catch { return null }
 }
 
-export async function runResearch(svc: Svc): Promise<Research | { error: string }> {
+// Until Meta approves 'Instagram Public Content Access' (App Review), hashtag
+// search is blocked, so captions can also be pasted in (blank line between posts)
+// — by Asa, or read from Instagram in Chrome.
+export function postsFromPaste(text: string): TopPost[] {
+  return text.split(/\n\s*\n/).map((b) => b.trim()).filter((b) => b.length > 20).slice(0, 40)
+    .map((b) => ({ tag: 'pasted', caption: b.slice(0, 700), likes: 0, comments: 0, type: 'VIDEO', link: '', score: 0 }))
+}
+
+export async function runResearch(svc: Svc, pasted?: string): Promise<Research | { error: string }> {
+  if (pasted && pasted.trim()) {
+    const posts = postsFromPaste(pasted)
+    if (!posts.length) return { error: 'Paste at least one caption (a blank line between posts).' }
+    const a = await analyze(posts)
+    if (!a) return { error: 'The idea writer did not answer. Try again.' }
+    const out: Research = { ranAt: new Date().toISOString(), hashtags: ['pasted captions'], posts: posts.slice(0, 15), themes: a.themes, ideas: a.ideas, notes: [] }
+    const { error } = await svc.storage.from('content-videos').upload(FILE, new Blob([JSON.stringify(out)], { type: 'application/json' }), { upsert: true, contentType: 'application/json' })
+    return error ? { error: `Could not save: ${error.message}` } : out
+  }
   const { data: acct } = await svc.from('social_accounts').select('access_token, ig_user_id, handle')
     .eq('platform', 'instagram').eq('active', true).eq('api', 'instagram').eq('handle', 'lyfeupfitness').maybeSingle()
   if (!acct?.access_token || !acct.ig_user_id) return { error: 'Connect @lyfeupfitness first.' }
@@ -108,7 +125,7 @@ export async function runResearch(svc: Svc): Promise<Research | { error: string 
     if (r.error) notes.push(`#${tag}: ${r.error}`)
     all.push(...r.posts)
   }
-  if (!all.length) return { error: `Instagram gave no posts. ${notes.join(' · ')}`.slice(0, 600) }
+  if (!all.length) return { error: notes.some((n) => n.includes('Public Content Access')) ? 'Instagram needs Meta to review our app before it can read hashtags. For now, paste captions from top posts below.' : `Instagram gave no posts. ${notes.join(' · ')}`.slice(0, 400) }
   // Videos first, best engagement first, one copy of each post.
   const seen = new Set<string>()
   const posts = all.sort((a, b) => (Number(b.type !== 'IMAGE') - Number(a.type !== 'IMAGE')) || b.score - a.score)

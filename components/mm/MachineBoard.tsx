@@ -281,9 +281,10 @@ function ResearchTab() {
   const [msg, setMsg] = useState('')
   const [copied, setCopied] = useState('')
   useEffect(() => { fetch('/api/admin/mm/research').then((x) => x.json()).then((j) => setR(j.research || null)).catch(() => {}) }, [])
-  async function run() {
+  const [paste, setPaste] = useState('')
+  async function run(pasted?: string) {
     setBusy(true); setMsg('Reading the top posts and writing ideas… about a minute.')
-    const res = await fetch('/api/admin/mm/research', { method: 'POST' }).catch(() => null)
+    const res = await fetch('/api/admin/mm/research', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pasted ? { pasted } : {}) }).catch(() => null)
     const j = res ? await res.json().catch(() => ({})) : {}
     if (res?.ok && j.research) { setR(j.research); setMsg('') } else setMsg(j.error || 'Did not work. Try again.')
     setBusy(false)
@@ -298,8 +299,11 @@ function ResearchTab() {
       <div style={card}>
         <b>Research: what&apos;s working in our niche</b>
         <span style={small}>Reads the top posts on our hashtags, finds what they talk about, and writes 5 new ideas our way. Each idea = film 1 video, cut 3 clips. Runs every Monday by itself.</span>
-        <button style={{ ...goldBtn, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={run}>{busy ? 'Working…' : 'Run now'}</button>
+        <button style={{ ...goldBtn, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={() => run()}>{busy ? 'Working…' : 'Run now'}</button>
         {msg && <span style={small}>{msg}</span>}
+        <span style={small}>Or paste captions from top posts (a blank line between each post):</span>
+        <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={5} placeholder="Paste captions here…" style={{ ...input, resize: 'vertical' }} />
+        <button style={{ ...goldBtn, background: 'transparent', color: GOLD, border: `1px solid ${GOLD}`, opacity: busy || !paste.trim() ? 0.5 : 1 }} disabled={busy || !paste.trim()} onClick={() => run(paste)}>Write ideas from these</button>
         {r && <span style={small}>Last run {la(r.ranAt)} · {r.hashtags.map((h) => '#' + h).join(' ')}</span>}
       </div>
       {r && (
