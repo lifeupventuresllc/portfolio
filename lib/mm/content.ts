@@ -12,8 +12,8 @@ export const KINDS_FOR: Record<Account, ('reel' | 'feed' | 'story')[]> = {
 
 // Posting times, Los Angeles time.
 const SLOTS: Record<'reel' | 'feed' | 'story', string[]> = {
-  reel: ['11:30'],
-  feed: ['11:30'],
+  reel: ['11:30', '17:30'],
+  feed: ['11:30', '17:30'],
   story: ['08:30', '12:30', '16:00', '19:00', '21:00'],
 }
 
@@ -84,4 +84,55 @@ export async function writeCaption(note: string, pillar: string, keyword: string
     } catch { /* try next model */ }
   }
   return null
+}
+
+// ---- Auto-refill (Asa 2026-12-24: "keep auto post until I say stop") ----
+// Keeps each account's reel queue REFILL_DAYS ahead by reusing videos it already
+// posted, least-recently-used first, each with a fresh caption. Turn off with
+// MM_AUTO_REFILL=off. Adds at most `max` posts per run (the hourly run tops it up).
+const REFILL_AHEAD = 6 // scheduled reels to keep waiting (3 days at 2 a day)
+
+type Svc = ReturnType<typeof import('@/lib/supabase/server').createServiceClient>
+
+export async function refillQueue(svc: Svc, account: string, now: Date, max = 2): Promise<number> {
+  if (process.env.MM_AUTO_REFILL === 'off') return 0
+  const { data: rows } = await svc.from('scheduled_posts')
+    .select('media_url, media_type, pillar, keyword, source_note, caption, scheduled_at, status')
+    .eq('account', account).eq('ig_kind', 'reel').eq('media_type', 'video').not('media_url', 'is', null)
+    .order('scheduled_at', { ascending: false }).limit(500)
+  if (!rows?.length) return 0
+  const waiting = rows.filter((r) => r.status === 'scheduled' && Date.parse(r.scheduled_at) > now.getTime()).length
+  let need = Math.min(max, REFILL_AHEAD - waiting)
+  if (need <= 0) return 0
+
+  // One entry per video, with the last time it was (or will be) used.
+  const lib = new Map<string, { row: (typeof rows)[number]; last: number; captions: string[] }>()
+  for (const r of rows) {
+    const v = lib.get(r.media_url)
+    if (!v) lib.set(r.media_url, { row: r, last: Date.parse(r.scheduled_at), captions: r.caption ? [r.caption] : [] })
+    else if (r.caption && v.captions.length < 3) v.captions.push(r.caption)
+  }
+  const { data: takenRows } = await svc.from('scheduled_posts').select('scheduled_at').eq('account', account)
+    .in('ig_kind', ['reel', 'feed']).in('status', ['scheduled', 'publishing', 'published']).gte('scheduled_at', now.toISOString())
+  const taken = (takenRows || []).map((t) => new Date(t.scheduled_at))
+
+  let added = 0
+  while (need-- > 0) {
+    const pick = Array.from(lib.values()).sort((a, b) => a.last - b.last)[0]
+    const { row } = pick
+    const keyword = row.keyword || 'READY'
+    const about = row.source_note || (pick.captions[0] || '').split('\n')[0] || 'a Lyfe Up Fitness video'
+    const avoid = pick.captions.map((c: string) => c.split('\n')[0]).join(' | ')
+    const w = await writeCaption(`${about}\n(Write a NEW caption with a different hook than these past ones: ${avoid})`, row.pillar || 'meal', keyword)
+    if (!w) break // no caption writer: leave the queue as is rather than repeat old text
+    const at = nextOpenSlot('reel', taken, now)
+    const { error } = await svc.from('scheduled_posts').insert({
+      platform: 'instagram', content_type: 'reel', caption: w.caption, hashtags: w.hashtags,
+      media_url: row.media_url, media_type: 'video', scheduled_at: at.toISOString(), status: 'scheduled',
+      account, ig_kind: 'reel', pillar: row.pillar || 'meal', keyword, source_note: row.source_note || null,
+    })
+    if (error) break
+    taken.push(at); pick.last = at.getTime(); pick.captions.unshift(w.caption); added++
+  }
+  return added
 }

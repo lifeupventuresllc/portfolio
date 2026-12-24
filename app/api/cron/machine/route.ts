@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { igPublish, igRefresh, type IgKind } from '@/lib/mm/instagram'
 import { coldCapFor, laDay, shouldPauseCold } from '@/lib/mm/engine'
-import { nextOpenSlot } from '@/lib/mm/content'
+import { nextOpenSlot, refillQueue } from '@/lib/mm/content'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store' // never answer from a saved copy (accounts list went stale)
@@ -53,6 +53,14 @@ export async function GET(req: NextRequest) {
     else { await svc.from('scheduled_posts').update({ status: 'failed', error_message: r.error.slice(0, 500) }).eq('id', post.id); failed.push(post.id) }
   }
   out.published = published.length; out.failed = failed.length; out.due = (due || []).length; out.accounts = (accts || []).map((a) => a.handle)
+
+  // ---- 1b. keep the queue full so posting never stops (until Asa says stop) ----
+  let queued = 0
+  for (const a of accts || []) {
+    if (Date.now() - started > 200e3) break
+    try { queued += await refillQueue(svc, String(a.handle), now) } catch { /* next run tries again */ }
+  }
+  out.queued = queued
 
   // ---- 2. refresh tokens that expire within 10 days ----
   let refreshed = 0
