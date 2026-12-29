@@ -89,6 +89,8 @@ export default function MachineBoard({ setup, flash }: { setup: SetupItem[]; fla
           </section>
         )}
 
+        <TikTokCard />
+
         <div role="tablist" aria-label="Instagram account" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           {ACCOUNTS.map((a) => (
             <button key={a.id} role="tab" aria-selected={account === a.id} onClick={() => setAccount(a.id)} style={{ height: 44, borderRadius: 10, border: `1px solid ${account === a.id ? GOLD : LINE}`, background: account === a.id ? 'rgba(229,169,60,.15)' : CARD, color: INK, fontWeight: 600, cursor: 'pointer' }}>{a.label}</button>
@@ -362,5 +364,47 @@ function ResearchTab() {
         </>
       )}
     </div>
+  )
+}
+
+type TtPost = { id: string; caption: string | null; status: string; error_message: string | null; scheduled_at: string; published_at: string | null }
+function TikTokCard() {
+  const [d, setD] = useState<{ keys: boolean; connected: boolean; name: string | null; posts: TtPost[] } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const load = () => fetch('/api/admin/mm/tiktok').then((x) => x.json()).then(setD).catch(() => {})
+  useEffect(() => {
+    load()
+    const q = new URLSearchParams(window.location.search)
+    if (q.get('tt') === 'connected') setMsg('TikTok connected.')
+    if (q.get('tt') === 'error') setMsg(`TikTok connect did not finish: ${q.get('why') || ''}`)
+  }, [])
+  async function test() {
+    setBusy(true); setMsg('Posting to TikTok… this takes about a minute.')
+    const r = await fetch('/api/admin/mm/tiktok', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'test' }) }).catch(() => null)
+    const j = r ? await r.json().catch(() => ({})) : {}
+    setMsg(r?.ok ? (j.privacy === 'SELF_ONLY' ? 'Posted to TikTok as private (until TikTok approves the app).' : 'Posted to TikTok.') : `Did not post: ${j.error || 'no answer'}`)
+    setBusy(false); load()
+  }
+  if (!d) return null
+  return (
+    <section style={card} aria-label="TikTok">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <h2 style={{ margin: 0, fontSize: 18 }}>TikTok</h2>
+        <span style={{ color: d.connected ? GREEN : GOLD, fontWeight: 700, fontSize: 14 }}>{d.connected ? `Connected${d.name ? ` · ${d.name}` : ''}` : d.keys ? 'Not connected' : 'Keys not in Vercel yet'}</span>
+      </div>
+      <span style={{ color: DIM, fontSize: 13 }}>Every reel that posts to Instagram is copied here automatically, each hour.</span>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {d.keys && <a href="/api/social/connect?platform=tiktok" style={{ ...goldBtn, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', ...(d.connected ? { background: 'transparent', color: GOLD, border: `1px solid ${GOLD}` } : {}) }}>{d.connected ? 'Reconnect TikTok' : 'Connect TikTok'}</a>}
+        {d.connected && <button style={{ ...goldBtn, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={test}>{busy ? 'Posting…' : 'Post latest reel now'}</button>}
+      </div>
+      {msg && <span role="status" style={{ fontSize: 14 }}>{msg}</span>}
+      {d.posts.map((p) => (
+        <div key={p.id} style={{ fontSize: 13, color: DIM, borderTop: `1px solid ${LINE}`, paddingTop: 8 }}>
+          <b style={{ color: p.status === 'published' ? GREEN : p.status === 'failed' ? RED : GOLD }}>{p.status}</b> · {la(p.published_at || p.scheduled_at)} · {(p.caption || '').slice(0, 70)}
+          {p.error_message && <div>{p.error_message}</div>}
+        </div>
+      ))}
+    </section>
   )
 }

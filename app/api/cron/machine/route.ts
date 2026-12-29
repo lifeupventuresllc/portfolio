@@ -5,6 +5,7 @@ import { coldCapFor, laDay, shouldPauseCold } from '@/lib/mm/engine'
 import { nextOpenSlot, refillQueue } from '@/lib/mm/content'
 import { readResearch, runResearch } from '@/lib/mm/research'
 import { capHashtags } from '@/lib/mm/voice'
+import { ttRun } from '@/lib/mm/tiktok'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store' // never answer from a saved copy (accounts list went stale)
@@ -56,6 +57,9 @@ export async function GET(req: NextRequest) {
     else { await svc.from('scheduled_posts').update({ status: 'failed', error_message: r.error.slice(0, 500) }).eq('id', post.id); failed.push(post.id) }
   }
   out.published = published.length; out.failed = failed.length; out.due = (due || []).length; out.accounts = (accts || []).map((a) => a.handle)
+
+  // ---- 1a. TikTok: copy each new Instagram reel to TikTok ----
+  try { out.tiktok = await ttRun(svc, started) } catch (e) { out.tiktok = { error: String(e).slice(0, 200) } }
 
   // ---- 1b. keep the queue full so posting never stops (until Asa says stop) ----
   let queued = 0

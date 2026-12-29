@@ -15,7 +15,8 @@ export const TIKTOK_CONFIG = {
   tokenUrl: 'https://open.tiktokapis.com/v2/oauth/token/',
   apiUrl: 'https://open.tiktokapis.com/v2',
   scope: 'user.info.basic,video.publish,video.upload',
-  redirectUri: `${process.env.NEXT_PUBLIC_APP_URL}/api/social/callback/tiktok`,
+  // Must match the TikTok developer portal exactly (NEXT_PUBLIC_APP_URL has a stray space and no www).
+  redirectUri: 'https://www.asaluke.io/api/social/callback/tiktok',
   clientKey: process.env.TIKTOK_CLIENT_KEY || '',
   clientSecret: process.env.TIKTOK_CLIENT_SECRET || '',
 }
