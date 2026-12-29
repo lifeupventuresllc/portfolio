@@ -17,8 +17,8 @@ export const TIKTOK_CONFIG = {
   scope: 'user.info.basic,video.publish,video.upload',
   // Must match the TikTok developer portal exactly (NEXT_PUBLIC_APP_URL has a stray space and no www).
   redirectUri: 'https://www.asaluke.io/api/social/callback/tiktok',
-  clientKey: process.env.TIKTOK_CLIENT_KEY || '',
-  clientSecret: process.env.TIKTOK_CLIENT_SECRET || '',
+  clientKey: (process.env.TIKTOK_CLIENT_KEY || '').trim(),
+  clientSecret: (process.env.TIKTOK_CLIENT_SECRET || '').trim(),
 }
 
 // Generate Instagram OAuth URL
