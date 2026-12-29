@@ -152,8 +152,11 @@ async function loadFeedback(svc: Svc, coaches: Set<string>): Promise<{ says: Say
       const d = r.message.replace(AUTO_RE, '')
       const text = kind === 'video' ? `A video did not play (${d})` : kind === 'server' ? `Something did not load or save (${d})` : `The page hit an error (${d})`
       items.push({ id: r.id, from: 'auto', who, text, screen: r.screen || '', at: r.created_at, weight: 2 })
-    } else if (r.message.startsWith('[ALERT]')) items.push({ id: r.id, from: 'auto', who, text: r.message.replace('[ALERT] ', ''), screen: '/plan/intake', at: r.created_at, weight: 3 })
-    else items.push({ id: r.id, from: 'report', who, text: r.message, screen: r.screen || '', at: r.created_at, weight: 2 })
+    } else if (r.message.startsWith('[ALERT]')) {
+      // Alerts from before 2026-12-29 counted bots, so they are not real problems.
+      if (!r.message.includes('real people')) continue
+      items.push({ id: r.id, from: 'auto', who: 'alert', text: r.message.replace('[ALERT] ', ''), screen: '/plan/intake', at: r.created_at, weight: 3 })
+    } else items.push({ id: r.id, from: 'report', who, text: r.message, screen: r.screen || '', at: r.created_at, weight: 2 })
   }
   for (const f of failed) items.push({ id: f.id, from: 'post', who: `post-${f.account}`, text: `${f.account === TT_ACCOUNT ? 'TikTok' : 'Instagram'}: ${(f.error_message || 'did not post').slice(0, 160)}`, screen: '', at: f.scheduled_at, weight: 1 })
   return { says, problems: rankProblems(items), words: commonWords(items) }
