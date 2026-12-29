@@ -17,7 +17,7 @@ export default function SiteChrome({ children }: { children: React.ReactNode }) 
   // must get the same bare, chrome-free app shell '/plan' already does,
   // never the marketing nav/footer.
   const isPlan = pathname === '/' || pathname?.startsWith('/plan')
-  const bare = pathname?.startsWith('/admin/founder') || isPlan
+  const bare = pathname === '/admin' || pathname?.startsWith('/admin/founder') || isPlan
 
   if (bare) {
     return (

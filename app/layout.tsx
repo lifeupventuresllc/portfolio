@@ -6,6 +6,7 @@ import SiteChrome from "@/components/SiteChrome";
 import JsonLd, { organizationSchema } from "@/components/JsonLd";
 import PWARegister from "@/components/PWARegister";
 import FeedbackWidget from "@/components/FeedbackWidget";
+import ProblemCatcher from "@/components/ProblemCatcher";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -103,6 +104,7 @@ export default function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${playfairDisplay.variable} ${poppins.variable} ${fraunces.variable} ${orbitron.variable} ${rajdhani.variable} ${barlow.variable} ${jbMono.variable} ${inter.variable} antialiased bg-obsidian min-h-[100dvh] flex flex-col`}
       >
+        <ProblemCatcher />
         <PWARegister />
         <SiteChrome>{children}</SiteChrome>
         <FeedbackWidget />

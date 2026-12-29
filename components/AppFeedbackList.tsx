@@ -84,7 +84,7 @@ export default function AppFeedbackList() {
           <div key={r.id} className="bg-charcoal border border-smoke rounded-2xl p-5">
             <div className="flex items-start justify-between gap-3 mb-3">
               <div className="min-w-0">
-                <p className="text-white text-sm whitespace-pre-wrap break-words">{r.message}</p>
+                <p className="text-white text-sm whitespace-pre-wrap break-words">{r.message.replace(/^\[AUTO:\w+\]\s*/, 'App caught it: ')}</p>
               </div>
               <span className={`shrink-0 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border ${STATUS_STYLE[r.status]}`}>{r.status}</span>
             </div>
