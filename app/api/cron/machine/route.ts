@@ -4,6 +4,7 @@ import { igPublish, igRefresh, type IgKind } from '@/lib/mm/instagram'
 import { coldCapFor, laDay, shouldPauseCold } from '@/lib/mm/engine'
 import { nextOpenSlot, refillQueue } from '@/lib/mm/content'
 import { readResearch, runResearch } from '@/lib/mm/research'
+import { capHashtags } from '@/lib/mm/voice'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store' // never answer from a saved copy (accounts list went stale)
@@ -48,7 +49,8 @@ export async function GET(req: NextRequest) {
     if (!post.media_url) { await svc.from('scheduled_posts').update({ status: 'failed', error_message: 'no photo or video' }).eq('id', post.id); failed.push(post.id); continue }
     const { data: claimed } = await svc.from('scheduled_posts').update({ status: 'publishing', claimed_at: new Date().toISOString() }).eq('id', post.id).eq('status', 'scheduled').select('id')
     if (!claimed?.length) continue
-    const caption = post.hashtags ? `${post.caption || ''}\n\n${post.hashtags}` : (post.caption || '')
+    const tags = post.hashtags ? capHashtags(String(post.hashtags)) : '' // Instagram allows 5 at most
+    const caption = tags ? `${post.caption || ''}\n\n${tags}` : (post.caption || '')
     const r = await igPublish({ token: acct.access_token, userId: acct.ig_user_id, kind: (post.ig_kind || 'reel') as IgKind, mediaUrl: post.media_url, mediaType: post.media_type, caption })
     if ('id' in r) { await svc.from('scheduled_posts').update({ status: 'published', published_at: new Date().toISOString(), published_id: r.id, error_message: null }).eq('id', post.id); published.push(post.id) }
     else { await svc.from('scheduled_posts').update({ status: 'failed', error_message: r.error.slice(0, 500) }).eq('id', post.id); failed.push(post.id) }

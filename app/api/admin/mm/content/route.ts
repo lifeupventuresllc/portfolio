@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { checkAdmin } from '@/lib/admin'
 import { ACCOUNTS, COMMENT_KEYWORDS, type Account } from '@/lib/mm/messages'
 import { KINDS_FOR, PILLARS, nextOpenSlot, writeCaption } from '@/lib/mm/content'
+import { voiceText } from '@/lib/mm/voice'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
     const { data: pub } = svc.storage.from('content-videos').getPublicUrl(path)
     let caption = note, hashtags = ''
     if (kind !== 'story') {
-      const w = await writeCaption(note || 'a short fitness or meal tip', pillar, keyword)
+      const w = await writeCaption(note || 'a short fitness or meal tip', pillar, keyword, await voiceText(svc))
       if (w) { caption = w.caption; hashtags = w.hashtags }
     }
     const { data: taken } = await svc.from('scheduled_posts').select('scheduled_at').eq('account', account)

@@ -280,7 +280,17 @@ function ResearchTab() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [copied, setCopied] = useState('')
-  useEffect(() => { fetch('/api/admin/mm/research').then((x) => x.json()).then((j) => setR(j.research || null)).catch(() => {}) }, [])
+  const [voice, setVoice] = useState('')
+  const [voiceInfo, setVoiceInfo] = useState('')
+  const [vBusy, setVBusy] = useState(false)
+  useEffect(() => { fetch('/api/admin/mm/research').then((x) => x.json()).then((j) => { setR(j.research || null); if (j.voice) { setVoice(j.voice.text); setVoiceInfo(j.voice.builtAt ? `Saved ${la(j.voice.builtAt)}${j.voice.from ? ` · from ${j.voice.from} of your captions` : ''}` : 'Starter voice (not built from your posts yet)') } }).catch(() => {}) }, [])
+  async function voiceAct(action: 'voice-build' | 'voice-save') {
+    setVBusy(true)
+    const res = await fetch('/api/admin/mm/research', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, text: voice }) }).catch(() => null)
+    const j = res ? await res.json().catch(() => ({})) : {}
+    if (res?.ok && j.voice) { setVoice(j.voice.text); setVoiceInfo(`Saved ${la(j.voice.builtAt)}${j.voice.from ? ` · from ${j.voice.from} of your captions` : ''}`) } else setVoiceInfo(j.error || 'Did not save.')
+    setVBusy(false)
+  }
   const [paste, setPaste] = useState('')
   async function run(pasted?: string) {
     setBusy(true); setMsg('Reading the top posts and writing ideas… about a minute.')
@@ -305,6 +315,16 @@ function ResearchTab() {
         <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={5} placeholder="Paste captions here…" style={{ ...input, resize: 'vertical' }} />
         <button style={{ ...goldBtn, background: 'transparent', color: GOLD, border: `1px solid ${GOLD}`, opacity: busy || !paste.trim() ? 0.5 : 1 }} disabled={busy || !paste.trim()} onClick={() => run(paste)}>Write ideas from these</button>
         {r && <span style={small}>Last run {la(r.ranAt)} · {r.hashtags.map((h) => '#' + h).join(' ')}</span>}
+      </div>
+      <div style={card}>
+        <b>Your voice</b>
+        <span style={small}>Every caption and idea is written to sound like this. Build it from your own posts, or edit it and save.</span>
+        <textarea value={voice} onChange={(e) => setVoice(e.target.value)} rows={8} style={{ ...input, resize: 'vertical', fontSize: 14 }} />
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button style={{ ...goldBtn, opacity: vBusy ? 0.6 : 1 }} disabled={vBusy} onClick={() => voiceAct('voice-build')}>{vBusy ? 'Working…' : 'Build from my posts'}</button>
+          <button style={{ ...goldBtn, background: 'transparent', color: GOLD, border: `1px solid ${GOLD}`, opacity: vBusy ? 0.6 : 1 }} disabled={vBusy} onClick={() => voiceAct('voice-save')}>Save my edits</button>
+        </div>
+        {voiceInfo && <span style={small}>{voiceInfo}</span>}
       </div>
       {r && (
         <>

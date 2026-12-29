@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { anthropicConfigured } from '@/lib/food-estimate'
 import type { Account } from './messages'
+import { capHashtags, humanize, voiceText } from './voice'
 
 // Content plan per account (Asa, 2026-12-05):
 //   @lyfeupfitness → reels/feed + stories
@@ -52,10 +53,10 @@ const TOOL = {
     type: 'object' as const,
     additionalProperties: false,
     properties: {
-      hook: { type: 'string', description: 'First line. Short, scroll-stopping, honest. Not all caps.' },
+      hook: { type: 'string', description: 'First line, under 125 characters (what shows before "more"). Short, scroll-stopping, honest, something she would say out loud. Not all caps, no greeting, no hashtag.' },
       body: { type: 'string', description: '2-3 short sentences of real, useful value tied to the hook.' },
       cta: { type: 'string', description: 'Comment-keyword call to action using EXACTLY the given keyword, e.g. "Comment READY and I\'ll send you the app."' },
-      hashtags: { type: 'array', items: { type: 'string' }, description: '5-8 relevant hashtags, each starting with #.' },
+      hashtags: { type: 'array', items: { type: 'string' }, description: '3-5 relevant hashtags, each starting with #. Instagram allows 5 at most.' },
     },
     required: ['hook', 'body', 'cta', 'hashtags'],
   },
@@ -67,20 +68,20 @@ const SYSTEM =
   'Voice: warm, real, never pushy. Never invent results, testimonials, numbers or prices. Never promise weight-loss amounts or timelines. No medical advice. ' +
   'If you mention price, use exactly: "$10.99 a month. Less than a water bottle a day."'
 
-export async function writeCaption(note: string, pillar: string, keyword: string): Promise<{ caption: string; hashtags: string } | null> {
+export async function writeCaption(note: string, pillar: string, keyword: string, voice?: string): Promise<{ caption: string; hashtags: string } | null> {
   if (!anthropicConfigured() || !note.trim()) return null
   const client = new Anthropic()
   for (const model of ['claude-haiku-5-5', 'claude-haiku-4-5-20251001']) {
     try {
       const msg = await client.messages.create({
-        model, max_tokens: 800, system: SYSTEM, tools: [TOOL], tool_choice: { type: 'tool', name: 'write_post' },
+        model, max_tokens: 800, system: voice ? `${SYSTEM}\n\nWrite in Asa's voice:\n${voice}` : SYSTEM, tools: [TOOL], tool_choice: { type: 'tool', name: 'write_post' },
         messages: [{ role: 'user', content: `Pillar: ${PILLAR_LABEL[pillar] || pillar}\nKeyword for the call to action: ${keyword}\nWhat the post shows: ${note}` }],
       })
       const b = msg.content.find((x) => x.type === 'tool_use')
       if (!b || b.type !== 'tool_use') return null
       const o = b.input as { hook?: string; body?: string; cta?: string; hashtags?: string[] }
       const tags = (o.hashtags || []).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')
-      return { caption: [o.hook, o.body, o.cta].filter(Boolean).join('\n\n'), hashtags: tags }
+      return { caption: humanize([o.hook, o.body, o.cta].filter(Boolean).join('\n\n')), hashtags: capHashtags(tags) }
     } catch { /* try next model */ }
   }
   return null
@@ -116,6 +117,7 @@ export async function refillQueue(svc: Svc, account: string, now: Date, max = 2)
     .in('ig_kind', ['reel', 'feed']).in('status', ['scheduled', 'publishing', 'published']).gte('scheduled_at', now.toISOString())
   const taken = (takenRows || []).map((t) => new Date(t.scheduled_at))
 
+  const voice = await voiceText(svc)
   let added = 0
   while (need-- > 0) {
     const pick = Array.from(lib.values()).sort((a, b) => a.last - b.last)[0]
@@ -124,7 +126,7 @@ export async function refillQueue(svc: Svc, account: string, now: Date, max = 2)
     // Describe the video from a real past caption (internal notes use names like "6 PM Spiral").
     const about = (pick.captions[pick.captions.length - 1] || '').split('\n').slice(0, 3).join(' ') || 'a Lyfe Up Fitness meal video'
     const avoid = pick.captions.map((c: string) => c.split('\n')[0]).join(' | ')
-    const w = await writeCaption(`${about}\n(Write a NEW caption with a different hook than these past ones: ${avoid}. Do not name a day of the week. Never use internal video names like "6 PM Spiral" or "Teacher". Mention that Lyfe Up picks the meal for her.)`, row.pillar || 'meal', keyword)
+    const w = await writeCaption(`${about}\n(Write a NEW caption with a different hook than these past ones: ${avoid}. Do not name a day of the week. Never use internal video names like "6 PM Spiral" or "Teacher". Mention that Lyfe Up picks the meal for her.)`, row.pillar || 'meal', keyword, voice)
     if (!w) break // no caption writer: leave the queue as is rather than repeat old text
     const at = nextOpenSlot('reel', taken, now)
     const { error } = await svc.from('scheduled_posts').insert({

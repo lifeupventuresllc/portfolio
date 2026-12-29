@@ -8,6 +8,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { anthropicConfigured } from '@/lib/food-estimate'
 import { GRAPH } from './instagram'
+import { humanize, voiceText } from './voice'
 
 type Svc = ReturnType<typeof import('@/lib/supabase/server').createServiceClient>
 
@@ -67,24 +68,25 @@ const TOOL = {
 
 const SYSTEM =
   'You are the content researcher for Lyfe Up Fitness, a wellness app ($10.99 a month) for African American women who put everyone else first and want to lose their first 5-10 pounds: workouts done for her, meals that fit her budget and calories, one tap. ' +
-  'You read captions of the top posts on niche hashtags and find what they TALK ABOUT: the problem, the need and the angle. Then you write NEW ideas our own way. Never copy a creator, a caption or a video; use topics only. Never invent results, numbers, testimonials or weight-loss timelines. No medical advice. ' +
+  'You read captions of the top posts on niche hashtags and find what they TALK ABOUT: the problem, the need and the angle. Then you write NEW ideas our own way. Never copy a creator, a caption or a video; use topics only. Never invent results, numbers, testimonials or weight-loss timelines, not even in a clip hook (no "ten pounds in"). No medical advice. ' +
   'Asa films or makes ONE video a day and cuts it into 3 clips, so every idea is one video with three clips. ' +
   'Video style (for the Higgsfield prompt): documentary realism, not a polished ad; real lived-in places; all on-screen people are African American women, fully dressed for the scene; THE WOMAN AND HER DAILY STRUGGLE ARE THE STAR, the app shows only 2-3 seconds on her phone as the answer; underplayed acting, feeling in her eyes; casual overlapping dialogue recorded live in the room (never studio-clean); 8-10 cuts of 1.5-2.5s; open on the emotional peak, hard cut back to the struggle, phone insert, relief; last 2 seconds a quiet end card "Lyfe Up Fitness" + "asaluke.io". Vertical 9:16, 18 seconds.'
 
-async function analyze(posts: TopPost[]): Promise<{ themes: Theme[]; ideas: Idea[] } | null> {
+async function analyze(posts: TopPost[], voice: string): Promise<{ themes: Theme[]; ideas: Idea[] } | null> {
   if (!anthropicConfigured() || !posts.length) return null
   const client = new Anthropic()
   const list = posts.map((p, i) => `${i + 1}. [#${p.tag} · ${p.likes} likes · ${p.comments} comments] ${p.caption.replace(/\s+/g, ' ')}`).join('\n')
   for (const model of ['claude-sonnet-5-5', 'claude-haiku-5-5']) {
     try {
       const msg = await client.messages.create({
-        model, max_tokens: 6000, system: SYSTEM, tools: [TOOL], tool_choice: { type: 'tool', name: 'research_report' },
+        model, max_tokens: 6000, system: `${SYSTEM}\n\nWrite hooks, clips and captions in Asa's voice:\n${voice}`, tools: [TOOL], tool_choice: { type: 'tool', name: 'research_report' },
         messages: [{ role: 'user', content: `Top posts this week (captions only):\n${list}` }],
       })
       const b = msg.content.find((x) => x.type === 'tool_use')
       if (b && b.type === 'tool_use') {
         const o = b.input as { themes?: Theme[]; ideas?: Idea[] }
-        return { themes: o.themes || [], ideas: (o.ideas || []).slice(0, 5) }
+        const h = (t: string) => humanize(String(t || ''))
+        return { themes: o.themes || [], ideas: (o.ideas || []).slice(0, 5).map((d) => ({ ...d, hook: h(d.hook), film: h(d.film), caption: h(d.caption), clips: (d.clips || []).map(h) })) }
       }
     } catch { /* try next model */ }
   }
@@ -109,7 +111,7 @@ export async function runResearch(svc: Svc, pasted?: string): Promise<Research |
   if (pasted && pasted.trim()) {
     const posts = postsFromPaste(pasted)
     if (!posts.length) return { error: 'Paste at least one caption (a blank line between posts).' }
-    const a = await analyze(posts)
+    const a = await analyze(posts, await voiceText(svc))
     if (!a) return { error: 'The idea writer did not answer. Try again.' }
     const out: Research = { ranAt: new Date().toISOString(), hashtags: ['pasted captions'], posts: posts.slice(0, 15), themes: a.themes, ideas: a.ideas, notes: [] }
     const { error } = await svc.storage.from('content-videos').upload(FILE, new Blob([JSON.stringify(out)], { type: 'application/json' }), { upsert: true, contentType: 'application/json' })
@@ -130,7 +132,7 @@ export async function runResearch(svc: Svc, pasted?: string): Promise<Research |
   const seen = new Set<string>()
   const posts = all.sort((a, b) => (Number(b.type !== 'IMAGE') - Number(a.type !== 'IMAGE')) || b.score - a.score)
     .filter((p) => (seen.has(p.link) ? false : (seen.add(p.link), true))).slice(0, 40)
-  const a = await analyze(posts)
+  const a = await analyze(posts, await voiceText(svc))
   if (!a) return { error: 'Found posts but the idea writer did not answer. Try again.' }
   const out: Research = { ranAt: new Date().toISOString(), hashtags: HASHTAGS, posts: posts.slice(0, 15), themes: a.themes, ideas: a.ideas, notes }
   const { error } = await svc.storage.from('content-videos').upload(FILE, new Blob([JSON.stringify(out)], { type: 'application/json' }), { upsert: true, contentType: 'application/json' })
