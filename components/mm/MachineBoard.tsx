@@ -89,6 +89,7 @@ export default function MachineBoard({ setup, flash }: { setup: SetupItem[]; fla
           </section>
         )}
 
+        <BufferCard />
         <TikTokCard />
 
         <div role="tablist" aria-label="Instagram account" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -364,6 +365,43 @@ function ResearchTab() {
         </>
       )}
     </div>
+  )
+}
+
+type BfPost = { id: string; label: string; caption: string | null; status: string; error_message: string | null; scheduled_at: string; published_at: string | null }
+function BufferCard() {
+  const [d, setD] = useState<{ ready: boolean; apps: { app: string; label: string; name: string }[]; error?: string | null; posts: BfPost[] } | null>(null)
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
+  const load = () => fetch('/api/admin/mm/buffer').then((x) => (x.ok ? x.json() : null)).then((j) => j && setD(j)).catch(() => {})
+  useEffect(() => { load() }, [])
+  async function send(app: string, label: string) {
+    setBusy(app); setMsg(`Sending to ${label}…`)
+    const r = await fetch('/api/admin/mm/buffer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app }) }).catch(() => null)
+    const j = r ? await r.json().catch(() => ({})) : {}
+    setMsg(r?.ok ? `Sent. It shows up on ${label} in a few minutes.` : `Did not post: ${j.error || 'no answer'}`)
+    setBusy(''); load()
+  }
+  if (!d) return null
+  return (
+    <section style={card} aria-label="Other apps">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <h2 style={{ margin: 0, fontSize: 18 }}>Other apps (Buffer)</h2>
+        <span style={{ color: d.apps.length ? GREEN : GOLD, fontWeight: 700, fontSize: 14 }}>{!d.ready ? 'Key not in Vercel yet' : d.apps.length ? `Connected · ${d.apps.map((a) => a.label).join(', ')}` : 'Nothing connected'}</span>
+      </div>
+      <span style={{ color: DIM, fontSize: 13 }}>Every reel that posts to Instagram goes to these apps by itself, each hour.</span>
+      {d.error && <span role="alert" style={{ color: RED, fontSize: 14 }}>{d.error}</span>}
+      {d.apps.length > 0 && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {d.apps.map((a) => <button key={a.app} style={{ ...goldBtn, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => send(a.app, a.label)}>{busy === a.app ? 'Sending…' : `Post latest to ${a.label}`}</button>)}
+      </div>}
+      {msg && <span role="status" style={{ fontSize: 14 }}>{msg}</span>}
+      {d.posts.map((p) => (
+        <div key={p.id} style={{ fontSize: 13, color: DIM, borderTop: `1px solid ${LINE}`, paddingTop: 8 }}>
+          <b style={{ color: p.status === 'published' ? GREEN : p.status === 'failed' ? RED : GOLD }}>{p.label} · {p.status === 'publishing' ? 'on its way' : p.status}</b> · {la(p.published_at || p.scheduled_at)} · {(p.caption || '').slice(0, 70)}
+          {p.error_message && <div>{p.error_message}</div>}
+        </div>
+      ))}
+    </section>
   )
 }
 

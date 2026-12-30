@@ -2,7 +2,7 @@ import type Stripe from 'stripe'
 import { stripe } from '@/lib/stripe'
 import { sourceName } from '@/lib/traffic-source'
 import { AUTO_RE, commonWords, rankProblems, type Problem, type ProblemItem, type Word } from '@/lib/problems'
-import { TT_ACCOUNT } from '@/lib/mm/tiktok'
+import { appName } from '@/lib/mm/buffer'
 
 // Everything the admin home shows (2026-12-29). Each part can fail on its own:
 // null means "couldn't load", so the page never shows a wrong 0.
@@ -110,10 +110,11 @@ async function loadOutreach(svc: Svc, coaches: Set<string>): Promise<HomeData['o
     const { data } = await svc.from('user_source').select('src').in('user_id', joined.slice(i, i + 100))
     srcs.push(...(data || []).map((d) => d.src as string | null))
   }
-  const tt = posts.filter((p) => p.account === TT_ACCOUNT).length
+  const byApp = new Map<string, number>()
+  for (const p of posts) byApp.set(appName(p.account), (byApp.get(appName(p.account)) || 0) + 1)
   const sent = events.filter((e) => e.kind === 'sent')
   return {
-    postCount: posts.length, posts: [['Instagram', String(posts.length - tt)], ['TikTok', String(tt)]],
+    postCount: posts.length, posts: Array.from(byApp.entries()).sort((a, b) => b[1] - a[1]).map(([k, v]): Line => [k, String(v)]),
     sent: sent.length, warm: sent.filter((e) => e.temperature === 'warm').length, cold: sent.filter((e) => e.temperature === 'cold').length,
     replies: events.filter((e) => e.kind === 'reply').length,
     newUsers: joined.length, newSources: tally(srcs), fitnessLeads: leads.count || 0,
@@ -158,7 +159,7 @@ async function loadFeedback(svc: Svc, coaches: Set<string>): Promise<{ says: Say
       items.push({ id: r.id, from: 'auto', who: 'alert', text: r.message.replace('[ALERT] ', ''), screen: '/plan/intake', at: r.created_at, weight: 3 })
     } else items.push({ id: r.id, from: 'report', who, text: r.message, screen: r.screen || '', at: r.created_at, weight: 2 })
   }
-  for (const f of failed) items.push({ id: f.id, from: 'post', who: `post-${f.account}`, text: `${f.account === TT_ACCOUNT ? 'TikTok' : 'Instagram'}: ${(f.error_message || 'did not post').slice(0, 160)}`, screen: '', at: f.scheduled_at, weight: 1 })
+  for (const f of failed) items.push({ id: f.id, from: 'post', who: `post-${f.account}`, text: `${appName(f.account)}: ${(f.error_message || 'did not post').slice(0, 160)}`, screen: '', at: f.scheduled_at, weight: 1 })
   return { says, problems: rankProblems(items), words: commonWords(items) }
 }
 

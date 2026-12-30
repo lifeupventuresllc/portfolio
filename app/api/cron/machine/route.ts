@@ -6,6 +6,7 @@ import { nextOpenSlot, refillQueue } from '@/lib/mm/content'
 import { readResearch, runResearch } from '@/lib/mm/research'
 import { capHashtags } from '@/lib/mm/voice'
 import { ttRun } from '@/lib/mm/tiktok'
+import { bufferReady, bufferRun } from '@/lib/mm/buffer'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store' // never answer from a saved copy (accounts list went stale)
@@ -58,8 +59,14 @@ export async function GET(req: NextRequest) {
   }
   out.published = published.length; out.failed = failed.length; out.due = (due || []).length; out.accounts = (accts || []).map((a) => a.handle)
 
-  // ---- 1a. TikTok: copy each new Instagram reel to TikTok ----
-  try { out.tiktok = await ttRun(svc, started) } catch (e) { out.tiktok = { error: String(e).slice(0, 200) } }
+  // ---- 1a. Buffer: send each new Instagram reel to the other apps ----
+  let bufferHasTikTok = false
+  if (bufferReady()) {
+    try { const b = await bufferRun(svc); out.buffer = b; bufferHasTikTok = b.apps.includes('tiktok') } catch (e) { out.buffer = { error: String(e).slice(0, 200) } }
+  }
+
+  // ---- 1a-2. TikTok through our own app (private only), until Buffer has TikTok ----
+  if (!bufferHasTikTok) try { out.tiktok = await ttRun(svc, started) } catch (e) { out.tiktok = { error: String(e).slice(0, 200) } }
 
   // ---- 1b. keep the queue full so posting never stops (until Asa says stop) ----
   let queued = 0
