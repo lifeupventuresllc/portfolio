@@ -1,12 +1,14 @@
 import Link from 'next/link'
 import { requireAdmin } from '@/lib/admin'
 import { sourceName } from '@/lib/traffic-source'
+import { daysAgo, loadActivity, ownAccounts } from '@/lib/real-users'
 
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store'
 
 // Daily active users — Asa's measuring stick (2026-12-04). A person counts
 // once per day, only after a real tap in the app (see migration 053). Coach
-// accounts (admin/support) are left out so testing never inflates it.
+// accounts (admin/support) and Asa's own/test accounts are left out (lib/real-users.ts).
 
 const BG = '#021F16'
 const CARD = 'rgba(237,231,218,.05)'
@@ -18,27 +20,23 @@ const GREEN = '#4CAF7D'
 const RED = '#FF5A4E'
 const MONO = "var(--font-jbmono), 'JetBrains Mono', monospace"
 
-type Row = { user_id: string; day: string; is_guest: boolean; src: string | null }
-
-const laDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
-const daysAgo = (n: number) => laDay(new Date(Date.now() - n * 864e5))
-
 export default async function DailyUsersPage() {
   const { svc } = await requireAdmin('/admin/users')
 
-  const start = daysAgo(29)
-  const [{ data: rowsRaw }, { data: coaches }, { data: newAccounts }] = await Promise.all([
-    svc.from('daily_active').select('user_id, day, is_guest, src').gte('day', start).limit(50000),
-    svc.from('profiles').select('id').in('role', ['admin', 'support']),
+  const own = await ownAccounts(svc)
+  const [{ used: rows, real }, { data: newAccounts }] = await Promise.all([
+    loadActivity(svc, own),
     svc.from('profiles').select('id').not('email', 'is', null).gte('created_at', new Date(Date.now() - 7 * 864e5).toISOString()),
   ])
-  const coachIds = new Set((coaches || []).map((c) => c.id as string))
-  const rows = ((rowsRaw || []) as Row[]).filter((r) => !coachIds.has(r.user_id))
-  const signups = (newAccounts || []).filter((a) => !coachIds.has(a.id as string)).length
+  const signups = (newAccounts || []).filter((a) => !own.has(a.id as string)).length
+  const leftOut = Array.from(own.values()).sort()
 
   const today = daysAgo(0)
   const yesterday = daysAgo(1)
   const weekStart = daysAgo(6)
+
+  const realDay = (d: string) => real.filter((r) => r.day === d).length
+  const realWeek = new Set(real.filter((r) => r.day >= weekStart).map((r) => r.user_id)).size
 
   const todayRows = rows.filter((r) => r.day === today)
   const todayCount = todayRows.length
@@ -85,14 +83,15 @@ export default async function DailyUsersPage() {
           <p style={{ fontFamily: MONO, fontSize: 12, letterSpacing: '.2em', color: GOLD, margin: 0 }}>TODAY</p>
           <div style={{ fontSize: 96, fontWeight: 900, lineHeight: 1, margin: '10px 0 8px', textShadow: '0 0 30px rgba(229,169,60,.35)' }}>{todayCount}</div>
           <p style={{ margin: 0, color: DIM, fontSize: 15 }}>{todayCount === 1 ? 'real person' : 'real people'} used the app</p>
+          <p style={{ margin: '10px 0 0', fontSize: 16, fontWeight: 700, color: GREEN }}>{realDay(today)} did something real</p>
           <p style={{ margin: '6px 0 0', color: DIM, fontSize: 13 }}>{todaySigned} signed up · {todayCount - todaySigned} guests</p>
           <span style={{ display: 'inline-block', marginTop: 14, padding: '6px 14px', borderRadius: 999, fontWeight: 700, fontSize: 13, background: diff > 0 ? 'rgba(76,175,125,.18)' : diff < 0 ? 'rgba(255,90,78,.15)' : 'rgba(237,231,218,.08)', color: diff > 0 ? GREEN : diff < 0 ? RED : DIM }}>
             {diff > 0 ? `▲ ${diff} more than yesterday` : diff < 0 ? `▼ ${-diff} fewer than yesterday` : 'Same as yesterday'}
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
-          {[[weekUsers, 'People this week'], [signups, 'New sign-ups this week']].map(([n, t], i) => (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginTop: 12 }}>
+          {[[weekUsers, 'People this week'], [realWeek, 'Did something real this week'], [signups, 'New sign-ups this week']].map(([n, t], i) => (
             <div key={i} className="du-in" style={{ animationDelay: `${0.1 + i * 0.08}s`, background: CARD, border: `1px solid ${LINE}`, borderRadius: 20, padding: '18px 12px', textAlign: 'center' }}>
               <div style={{ fontSize: 38, fontWeight: 800 }}>{n}</div>
               <div style={{ color: DIM, fontSize: 13 }}>{t}</div>
@@ -107,7 +106,7 @@ export default async function DailyUsersPage() {
             {series.map((s, i) => {
               const isToday = i === series.length - 1
               return (
-                <div key={s.d} title={`${label(s.d)}: ${s.n}`} className="du-bar" style={{ animationDelay: `${i * 0.02}s`, flex: 1, height: `${Math.max(3, (s.n / max) * 100)}%`, borderRadius: '4px 4px 1px 1px', background: isToday ? GOLD : s.n ? `linear-gradient(to top, rgba(76,175,125,.5), ${GREEN})` : 'rgba(237,231,218,.1)', boxShadow: isToday ? '0 0 14px rgba(229,169,60,.5)' : undefined }} />
+                <div key={s.d} title={`${label(s.d)}: ${s.n} used it, ${realDay(s.d)} did something real`} className="du-bar" style={{ animationDelay: `${i * 0.02}s`, flex: 1, height: `${Math.max(3, (s.n / max) * 100)}%`, borderRadius: '4px 4px 1px 1px', background: isToday ? GOLD : s.n ? `linear-gradient(to top, rgba(76,175,125,.5), ${GREEN})` : 'rgba(237,231,218,.1)', boxShadow: isToday ? '0 0 14px rgba(229,169,60,.5)' : undefined }} />
               )
             })}
           </div>
@@ -133,9 +132,14 @@ export default async function DailyUsersPage() {
         </div>
 
         <p style={{ color: DIM, fontSize: 12, lineHeight: 1.6, marginTop: 24 }}>
-          A person counts once a day, only after they tap something. Bots and link previews don&apos;t count. Your coach accounts don&apos;t count.
+          A person counts once a day, only after they tap something. Bots and link previews don&apos;t count. Your own and test accounts don&apos;t count.
+          <br />Did something real = a workout, check-in or meal, or a choice tapped in Nutrition.
           <br />Instagram, TikTok, Facebook and Google show up on their own. Optional: add a tag to split up texts, e.g. <span style={{ fontFamily: MONO, color: INK }}>asaluke.io/?src=text</span>
         </p>
+        <details style={{ color: DIM, fontSize: 13, marginTop: 12 }}>
+          <summary style={{ cursor: 'pointer', padding: '10px 0', color: INK }}>Accounts left out ({leftOut.length})</summary>
+          {leftOut.map((name, i) => <div key={i} style={{ padding: '6px 0', borderTop: `1px solid ${LINE}`, overflowWrap: 'anywhere' }}>{name}</div>)}
+        </details>
       </div>
     </div>
   )

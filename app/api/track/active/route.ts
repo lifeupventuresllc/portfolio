@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { srcFromReferrer } from '@/lib/traffic-source'
+import { MINE } from '@/lib/real-users'
 
 // Marks this person as "used the app today". Called by TrackAppOpen only
 // after a real tap/key press — bots and link previews never tap, so they
@@ -10,11 +11,18 @@ export async function POST(req: Request) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ ok: false }, { status: 401 })
 
-  let body: { src?: unknown; ref?: unknown } = {}
+  let body: { src?: unknown; ref?: unknown; mine?: unknown } = {}
   try { body = await req.json() } catch { /* empty body is fine */ }
   const ref = typeof body.ref === 'string' ? body.ref.slice(0, 120) : null
   const tag = typeof body.src === 'string' ? body.src.slice(0, 40) : null
   const svc = createServiceClient()
+
+  // A guest on Asa's own browser is testing: mark it so no number counts it.
+  // Signed-in people still count, whoever's browser they use.
+  if (body.mine === true && user.is_anonymous) {
+    await svc.from('user_source').upsert({ user_id: user.id, src: MINE }, { onConflict: 'user_id' })
+    return NextResponse.json({ ok: true })
+  }
 
   // First place they came from — set once, kept forever.
   const { data: known } = await svc.from('user_source').select('src').eq('user_id', user.id).maybeSingle()

@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   // which is mostly bots and link previews, so it cried wolf almost every day.
   // user_source gets one row per person, after their first real tap in the app.
   const [{ count: started }, { count: saved }, { count: savedNew }] = await Promise.all([
-    svc.from('user_source').select('user_id', { count: 'exact', head: true }).gte('first_at', since),
+    svc.from('user_source').select('user_id', { count: 'exact', head: true }).gte('first_at', since).or('src.is.null,src.neq.mine'),
     svc.from('challenge_intake').select('id', { count: 'exact', head: true }).gte('updated_at', since),
     svc.from('challenge_intake').select('id', { count: 'exact', head: true }).gte('created_at', since),
   ])

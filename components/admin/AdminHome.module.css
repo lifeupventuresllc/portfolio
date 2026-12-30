@@ -15,7 +15,8 @@
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:32px}
 .tag{font-size:13px;color:var(--dim)}
 .link{color:var(--gold);font-weight:600;font-size:15px;padding:6px 0}.link:hover{text-decoration:underline}
-.pair{display:flex;gap:44px;margin:14px 0 22px;flex-wrap:wrap}
+.realNum{color:#6FD39D}
+.pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:14px 0 22px}
 .num{display:flex;flex-direction:column;font-size:15px;line-height:1.35;border-radius:10px}
 .num strong{font-weight:600;margin-top:7px}.num:hover strong{text-decoration:underline}
 .dim{color:var(--dim)}

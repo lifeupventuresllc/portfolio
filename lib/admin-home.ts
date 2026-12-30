@@ -3,10 +3,12 @@ import { stripe } from '@/lib/stripe'
 import { sourceName } from '@/lib/traffic-source'
 import { AUTO_RE, commonWords, rankProblems, type Problem, type ProblemItem, type Word } from '@/lib/problems'
 import { appName } from '@/lib/mm/buffer'
+import { all, daysAgo, laDay, loadActivity, ownAccounts } from '@/lib/real-users'
 
 // Everything the admin home shows (2026-12-29). Each part can fail on its own:
 // null means "couldn't load", so the page never shows a wrong 0.
 type Svc = ReturnType<typeof import('@/lib/supabase/server').createServiceClient>
+type Own = { has(id: string): boolean } // Asa's own accounts, never counted
 export type Line = [string, string]
 export type Money = {
   live: boolean; link: string; ready: number; pending: number; month: number; payers: number
@@ -14,7 +16,7 @@ export type Money = {
 }
 export type Say = { id: string; rating: 'up' | 'down' | null; text: string; who: string; page: string; at: string }
 export type HomeData = {
-  users: { today: number; yesterday: number; signedToday: number; month: number; days: { day: string; count: number; signed: number; sources: Line[] }[]; monthSources: Line[] } | null
+  users: { today: number; yesterday: number; signedToday: number; month: number; realToday: number; realYesterday: number; realMonth: number; days: { day: string; count: number; real: number; signed: number; sources: Line[] }[]; monthSources: Line[] } | null
   money: Money | null
   outreach: { posts: Line[]; postCount: number; sent: number; warm: number; cold: number; replies: number; newUsers: number; newSources: Line[]; fitnessLeads: number } | null
   says: Say[] | null
@@ -22,23 +24,7 @@ export type HomeData = {
   words: Word[]
 }
 
-const TZ = 'America/Los_Angeles'
-const laDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: TZ })
 const ago = (n: number) => new Date(Date.now() - n * 864e5)
-const TEST_USER = 'a756cda3-5ed1-4906-9450-d60e4c72916a' // standing test account (CLAUDE.md)
-
-// Supabase gives back at most 1,000 rows at a time (that's why the old page was stuck on "1000 users").
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function all<T>(q: (from: number, to: number) => any): Promise<T[]> {
-  const out: T[] = []
-  for (let from = 0; from < 50000; from += 1000) {
-    const { data, error } = await q(from, from + 999)
-    if (error) throw new Error(error.message)
-    out.push(...(data as T[]))
-    if (data.length < 1000) break
-  }
-  return out
-}
 
 function tally(srcs: (string | null)[]): Line[] {
   const m = new Map<string, number>()
@@ -46,17 +32,18 @@ function tally(srcs: (string | null)[]): Line[] {
   return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => [k, String(n)])
 }
 
-async function loadUsers(svc: Svc, coaches: Set<string>): Promise<HomeData['users']> {
-  type R = { user_id: string; day: string; is_guest: boolean; src: string | null }
-  const rows = (await all<R>((a, b) => svc.from('daily_active').select('user_id, day, is_guest, src').gte('day', laDay(ago(29))).order('day').order('user_id').range(a, b)))
-    .filter((r) => !coaches.has(r.user_id))
+async function loadUsers(svc: Svc, own: Own): Promise<HomeData['users']> {
+  const { used, real } = await loadActivity(svc, own)
   const days = Array.from({ length: 7 }, (_, i) => {
-    const day = laDay(ago(6 - i)), on = rows.filter((r) => r.day === day)
-    return { day, count: on.length, signed: on.filter((r) => !r.is_guest).length, sources: tally(on.map((r) => r.src)) }
+    const day = daysAgo(6 - i), on = used.filter((r) => r.day === day)
+    return { day, count: on.length, real: real.filter((r) => r.day === day).length, signed: on.filter((r) => !r.is_guest).length, sources: tally(on.map((r) => r.src)) }
   })
   const people = new Map<string, string | null>()
-  for (const r of rows) if (!people.has(r.user_id)) people.set(r.user_id, r.src)
-  return { today: days[6].count, yesterday: days[5].count, signedToday: days[6].signed, month: people.size, days, monthSources: tally(Array.from(people.values())) }
+  for (const r of used) if (!people.has(r.user_id)) people.set(r.user_id, r.src)
+  return {
+    today: days[6].count, yesterday: days[5].count, signedToday: days[6].signed, month: people.size, days, monthSources: tally(Array.from(people.values())),
+    realToday: days[6].real, realYesterday: days[5].real, realMonth: new Set(real.map((r) => r.user_id)).size,
+  }
 }
 
 async function loadMoney(): Promise<Money> {
@@ -96,7 +83,7 @@ async function loadMoney(): Promise<Money> {
   }
 }
 
-async function loadOutreach(svc: Svc, coaches: Set<string>): Promise<HomeData['outreach']> {
+async function loadOutreach(svc: Svc, own: Own): Promise<HomeData['outreach']> {
   const week = ago(7).toISOString()
   const [posts, events, fresh, leads] = await Promise.all([
     all<{ account: string }>((a, b) => svc.from('scheduled_posts').select('id, account').eq('status', 'published').not('account', 'is', null).gte('published_at', week).order('id').range(a, b)),
@@ -104,7 +91,7 @@ async function loadOutreach(svc: Svc, coaches: Set<string>): Promise<HomeData['o
     all<{ id: string }>((a, b) => svc.from('profiles').select('id').not('email', 'is', null).gte('created_at', week).order('id').range(a, b)),
     svc.from('funnel_leads').select('id', { count: 'exact', head: true }).in('source', ['blueprint', 'find-your-fix']),
   ])
-  const joined = fresh.map((f) => f.id).filter((id) => !coaches.has(id))
+  const joined = fresh.map((f) => f.id).filter((id) => !own.has(id))
   const srcs: (string | null)[] = []
   for (let i = 0; i < joined.length; i += 100) {
     const { data } = await svc.from('user_source').select('src').in('user_id', joined.slice(i, i + 100))
@@ -122,14 +109,14 @@ async function loadOutreach(svc: Svc, coaches: Set<string>): Promise<HomeData['o
 }
 
 type Meas = { rating?: string; text?: string; severity?: string; page?: string; category?: string; resolved?: boolean }
-async function loadFeedback(svc: Svc, coaches: Set<string>): Promise<{ says: Say[]; problems: Problem[]; words: Word[] }> {
+async function loadFeedback(svc: Svc, own: Own): Promise<{ says: Say[]; problems: Problem[]; words: Word[] }> {
   const month = ago(30).toISOString()
   const [pulse, reports, failed] = await Promise.all([
     all<{ id: string; enrollment_id: string; user_id: string | null; created_at: string; measurements: Meas | null }>((a, b) => svc.from('challenge_progress').select('id, enrollment_id, user_id, created_at, measurements').eq('note', '__feedback__').gte('created_at', month).order('created_at', { ascending: false }).order('id').range(a, b)),
     all<{ id: string; user_id: string | null; email: string | null; message: string; screen: string | null; created_at: string }>((a, b) => svc.from('app_feedback').select('id, user_id, email, message, screen, created_at').neq('status', 'resolved').gte('created_at', month).order('created_at', { ascending: false }).order('id').range(a, b)),
     all<{ id: string; account: string; error_message: string | null; scheduled_at: string }>((a, b) => svc.from('scheduled_posts').select('id, account, error_message, scheduled_at').eq('status', 'failed').not('account', 'is', null).gte('scheduled_at', ago(7).toISOString()).order('scheduled_at', { ascending: false }).order('id').range(a, b)),
   ])
-  const mine = (id: string | null) => !!id && (coaches.has(id) || id === TEST_USER)
+  const mine = (id: string | null) => !!id && own.has(id)
   const heard = pulse.filter((p) => !mine(p.user_id))
   const latest = heard.filter((p) => p.measurements?.text || p.measurements?.rating).sort((a, b) => Number(!!b.measurements?.text) - Number(!!a.measurements?.text) || b.created_at.localeCompare(a.created_at)).slice(0, 4)
   const { data: names } = latest.length ? await svc.from('challenge_enrollments').select('id, name').in('id', latest.map((l) => l.enrollment_id)) : { data: [] }
@@ -164,11 +151,10 @@ async function loadFeedback(svc: Svc, coaches: Set<string>): Promise<{ says: Say
 }
 
 export async function loadAdminHome(svc: Svc): Promise<HomeData> {
-  const { data: staff } = await svc.from('profiles').select('id').in('role', ['admin', 'support'])
-  const coaches = new Set((staff || []).map((c) => c.id as string))
   const safe = <T,>(name: string, p: Promise<T>) => p.catch((e: unknown) => { console.error(`[admin home] ${name}:`, e instanceof Error ? e.message : e); return null })
+  const own = ownAccounts(svc) // if this fails, those parts show "–" instead of counting Asa
   const [users, money, outreach, fb] = await Promise.all([
-    safe('users', loadUsers(svc, coaches)), safe('money', loadMoney()), safe('outreach', loadOutreach(svc, coaches)), safe('feedback', loadFeedback(svc, coaches)),
+    safe('users', own.then((o) => loadUsers(svc, o))), safe('money', loadMoney()), safe('outreach', own.then((o) => loadOutreach(svc, o))), safe('feedback', own.then((o) => loadFeedback(svc, o))),
   ])
   return { users, money, outreach, says: fb?.says ?? null, problems: fb?.problems ?? null, words: fb?.words ?? [] }
 }

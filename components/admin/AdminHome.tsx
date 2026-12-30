@@ -39,6 +39,9 @@ export default function AdminHome({ data }: { data: HomeData }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
+  // This is Asa's browser: guest visits from it are testing, not users (TrackAppOpen reads this).
+  useEffect(() => { try { localStorage.setItem('luf_mine', '1') } catch { /* storage blocked */ } }, [])
+
   // Same list the Send Queue page shows, both Instagram accounts together.
   useEffect(() => {
     Promise.all(['lyfeupfitness', '_asaluke'].map((a) => fetch(`/api/admin/mm?account=${a}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('queue'))))))
@@ -93,6 +96,9 @@ export default function AdminHome({ data }: { data: HomeData }) {
               <button className={s.num} onClick={() => open({ title: 'Daily active users', text: users ? `${people(users.today)} used the app today.` : 'Could not load this right now.', lines: users ? [['Signed up', String(users.signedToday)], ['Guests', String(users.today - users.signedToday)], ['Yesterday', String(users.yesterday)]] : [], link: usersLink })}>
                 <span className={s.big}>{n(users?.today)}</span><strong>Daily active users</strong><span className={s.dim}>used the app today</span>
               </button>
+              <button className={s.num} onClick={() => open({ title: 'Did something real', text: users ? `${people(users.realToday)} did a workout, a check-in or a meal, or tapped a choice in Nutrition today.` : 'Could not load this right now.', lines: users ? [['Yesterday', String(users.realYesterday)], ['Last 30 days', String(users.realMonth)]] : [], link: usersLink })}>
+                <span className={`${s.big} ${s.realNum}`}>{n(users?.realToday)}</span><strong>Did something real</strong><span className={s.dim}>workout, meal or check-in</span>
+              </button>
               <button className={s.num} onClick={() => open({ title: 'Monthly active users', text: users ? `${people(users.month)} used the app in the last 30 days.` : 'Could not load this right now.', lines: users?.monthSources, link: usersLink })}>
                 <span className={s.big}>{n(users?.month)}</span><strong>Monthly active users</strong><span className={s.dim}>used it in the last 30 days</span>
               </button>
@@ -101,7 +107,7 @@ export default function AdminHome({ data }: { data: HomeData }) {
               {users?.days.map((d, i) => {
                 const date = new Date(`${d.day}T12:00:00`), label = i === 6 ? 'Today' : date.toLocaleDateString('en-US', { weekday: 'short' })
                 return (
-                  <button key={d.day} className={s.bar} aria-label={`${label}: ${people(d.count)}`} onClick={() => open({ title: i === 6 ? 'Today' : date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }), text: `${people(d.count)} used the app.`, lines: [['Signed up', String(d.signed)], ['Guests', String(d.count - d.signed)], ...d.sources], link: usersLink })}>
+                  <button key={d.day} className={s.bar} aria-label={`${label}: ${people(d.count)}`} onClick={() => open({ title: i === 6 ? 'Today' : date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }), text: `${people(d.count)} used the app.`, lines: [['Did something real', String(d.real)], ['Signed up', String(d.signed)], ['Guests', String(d.count - d.signed)], ...d.sources], link: usersLink })}>
                     <i style={{ height: Math.max(3, Math.round((d.count / max) * 84)) }} className={d.count ? undefined : s.none} /><span>{label}</span>
                   </button>
                 )

@@ -8,6 +8,11 @@ import { captureSource, readSource } from '@/lib/traffic-source'
 //    user nudge signal — unchanged).
 // 2. On her FIRST real tap/key press of the day: count her as a daily active
 //    user (/admin/users). Bots and link previews never tap, so they never count.
+// Set by the admin home page: guest visits from Asa's own browser are not users.
+function isMine() {
+  try { return localStorage.getItem('luf_mine') === '1' } catch { return false }
+}
+
 export default function TrackAppOpen() {
   useEffect(() => {
     captureSource()
@@ -30,7 +35,7 @@ export default function TrackAppOpen() {
       fetch('/api/track/active', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(readSource()),
+        body: JSON.stringify({ ...readSource(), mine: isMine() }),
       })
         .then((r) => { if (r.ok) { try { localStorage.setItem(dayKey, day) } catch { /* ignore */ } } })
         .catch(() => {})

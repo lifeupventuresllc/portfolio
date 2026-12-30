@@ -156,5 +156,7 @@ export async function POST(request: NextRequest) {
 
   const { error } = await svc.from('challenge_intake').update({ form_data: formData }).eq('id', intake.id as string)
   if (error) return NextResponse.json({ error: 'Could not save.' }, { status: 500 })
+  // Counts as "did something real" on the admin page (lib/real-users.ts). Never blocks her tap.
+  if (body.action !== 'offers') await svc.from('events').insert({ user_id: user.id, event_type: 'nutrition_tap', metadata: { action: body.action } }).then(() => null, () => null)
   return NextResponse.json({ ok: true, plan: formData.day_plan ?? null })
 }
