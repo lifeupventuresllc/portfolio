@@ -3,6 +3,8 @@
 // Hourly: each reel that went out on Instagram is sent once to every Buffer channel below.
 // Docs: https://developers.buffer.com. Key: BUFFER_API_KEY (scopes: account:read,
 // posts:read, posts:write, assets:read, assets:write). No key = this does nothing.
+import { facebookStory } from './stories'
+
 type Svc = ReturnType<typeof import('@/lib/supabase/server').createServiceClient>
 
 const API = 'https://api.buffer.com'
@@ -12,6 +14,7 @@ const APPS = { facebook: 'Facebook', youtube: 'YouTube', tiktok: 'TikTok' } as c
 export type BufferApp = keyof typeof APPS
 type Channel = { id: string; name: string; service: BufferApp; org: string }
 type Reel = { id: string; caption: string | null; hashtags: string | null; media_url: string | null; pillar: string | null; keyword: string | null; published_at: string | null }
+type Kind = 'reel' | 'story'
 
 const key = () => (process.env.BUFFER_API_KEY || '').trim()
 export const bufferReady = () => !!key()
@@ -31,6 +34,20 @@ async function gql<T>(query: string, variables?: unknown): Promise<T> {
   const j = await r.json().catch(() => null)
   if (!r.ok || !j?.data || j.errors?.length) throw new Error(`Buffer: ${j?.errors?.[0]?.message || `HTTP ${r.status}`}`)
   return j.data as T
+}
+
+// The list of connected apps, kept for 6 hours: the free plan only allows so many questions a month.
+const LIST = 'research/buffer-channels.json'
+async function knownChannels(svc: Svc): Promise<Channel[]> {
+  const { data } = await svc.storage.from('content-videos').download(LIST).catch(() => ({ data: null }))
+  const old = data ? await data.text().then((t) => JSON.parse(t) as { at: number; list: Channel[] }).catch(() => null) : null
+  if (old && Date.now() - old.at < 6 * 3600e3) return old.list
+  return refreshChannels(svc)
+}
+export async function refreshChannels(svc: Svc): Promise<Channel[]> {
+  const list = await bufferChannels()
+  await svc.storage.from('content-videos').upload(LIST, new Blob([JSON.stringify({ at: Date.now(), list })], { type: 'application/json' }), { upsert: true, contentType: 'application/json' })
+  return list
 }
 
 export async function bufferChannels(): Promise<Channel[]> {
@@ -64,36 +81,37 @@ export function metadataFor(app: BufferApp, caption: string) {
   return { tiktok: { isAiGenerated: true, isBrandOrganic: true } }
 }
 
-async function upload(url: string, org: string): Promise<string> {
+async function upload(url: string, org: string, filename: string): Promise<string> {
   const r = await fetch(UPLOADS, {
     method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(60e3),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key()}`, Prefer: 'wait=45' },
-    body: JSON.stringify({ url, metadata: { filename: 'lyfe-up.mp4', organizationId: org } }),
+    body: JSON.stringify({ url, metadata: { filename, organizationId: org } }),
   })
   const a = await r.json().catch(() => null)
-  if (!r.ok || !a?.id) throw new Error(`Buffer could not take the video: ${a?.message || a?.error || `HTTP ${r.status}`}`)
+  if (!r.ok || !a?.id) throw new Error(`Buffer could not take the file: ${a?.message || a?.error || `HTTP ${r.status}`}`)
   let status: string = a.status
   for (let i = 0, wait = 5e3; status === 'processing' && i < 4; i++, wait *= 2) {
     await new Promise((res) => setTimeout(res, wait))
     const q = await gql<{ assets: { edges: { node: { status: string } }[] } }>('query A($input: AssetsInput!) { assets(input: $input) { edges { node { id status } } } }', { input: { organizationId: org, ids: [a.id] } })
     status = q.assets.edges[0]?.node.status || status
   }
-  if (status !== 'ready') throw new Error(`Buffer could not get the video ready (${status})`)
+  if (status !== 'ready') throw new Error(`Buffer could not get the file ready (${status})`)
   return a.id
 }
 
-// Sends one reel to one channel. The row is written first, so a crash can never post it twice.
-async function send(svc: Svc, ch: Channel, reel: Reel, assetId: () => Promise<string>): Promise<string | null> {
-  const text = captionFor(reel)
+// Sends one reel or story to one channel. The row is written first, so a crash can never post it twice.
+async function send(svc: Svc, ch: Channel, reel: Reel, assetId: () => Promise<string>, kind: Kind = 'reel'): Promise<string | null> {
+  const story = kind === 'story'
+  const text = story ? '' : captionFor(reel) // stories carry their words in the picture
   const { data: row, error } = await svc.from('scheduled_posts').insert({
-    platform: ch.service === 'tiktok' ? 'tiktok' : 'both', content_type: 'reel', account: `bf:${ch.service}`, ig_kind: 'reel', caption: text, media_url: reel.media_url, media_type: 'video',
+    platform: ch.service === 'tiktok' ? 'tiktok' : 'both', content_type: kind, account: `bf:${ch.service}`, ig_kind: kind, caption: text, media_url: reel.media_url, media_type: story ? 'image' : 'video',
     pillar: reel.pillar, keyword: reel.keyword, scheduled_at: new Date().toISOString(), status: 'publishing', claimed_at: new Date().toISOString(), batch_id: reel.id,
   }).select('id').single()
   if (error || !row) return error?.message || 'could not save the post'
   try {
     const r = await gql<{ createPost: { post?: { id: string }; message?: string } }>(
       'mutation P($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }',
-      { input: { text, channelId: ch.id, schedulingType: 'automatic', mode: 'customScheduled', dueAt: new Date(Date.now() + 2 * 60e3).toISOString(), assets: [{ video: { id: await assetId() } }], metadata: metadataFor(ch.service, text) } },
+      { input: { text, channelId: ch.id, schedulingType: 'automatic', mode: 'customScheduled', dueAt: new Date(Date.now() + 2 * 60e3).toISOString(), assets: [story ? { image: { id: await assetId() } } : { video: { id: await assetId() } }], metadata: story ? { facebook: { type: 'story' } } : metadataFor(ch.service, text) } },
     )
     if (!r.createPost.post) throw new Error(`Buffer: ${r.createPost.message || 'did not take the post'}`)
     // claimed_at empty = Buffer has it; the next run asks Buffer how it went.
@@ -120,14 +138,14 @@ const REEL = 'id, caption, hashtags, media_url, pillar, keyword, published_at'
 const reels = (svc: Svc) => svc.from('scheduled_posts').select(REEL).eq('account', 'lyfeupfitness').eq('ig_kind', 'reel').eq('status', 'published').neq('media_type', 'image').not('media_url', 'is', null).order('published_at', { ascending: false })
 
 // One upload per account is shared by all its channels.
-function uploader(url: string) {
+function uploader(url: string, filename = 'lyfe-up.mp4') {
   const byOrg = new Map<string, Promise<string>>()
-  return (org: string) => () => { if (!byOrg.has(org)) byOrg.set(org, upload(url, org)); return byOrg.get(org)! }
+  return (org: string) => () => { if (!byOrg.has(org)) byOrg.set(org, upload(url, org, filename)); return byOrg.get(org)! }
 }
 
 // Hourly. Only the newest reel from the last 12 hours, so connecting a new app never dumps old posts.
 export async function bufferRun(svc: Svc): Promise<{ apps: string[]; sent: number; errors: string[] }> {
-  const channels = await bufferChannels()
+  const channels = await knownChannels(svc)
   const errors: string[] = []
   await bufferCheck(svc).catch((e) => errors.push(String(e).slice(0, 200)))
   const { data: latest } = await reels(svc).gte('published_at', new Date(Date.now() - 12 * 3600e3).toISOString()).limit(1)
@@ -143,6 +161,21 @@ export async function bufferRun(svc: Svc): Promise<{ apps: string[]; sent: numbe
       have.add(`bf:${ch.service}`)
       const err = await send(svc, ch, reel, asset(ch.org))
       if (err) errors.push(`${APPS[ch.service]}: ${err}`.slice(0, 200)); else sent++
+    }
+  }
+  // Stories: Facebook is the only other app that takes them automatically. Newest one from the last 3 hours, once.
+  const fb = channels.find((c) => c.service === 'facebook')
+  if (fb && process.env.MM_STORIES !== 'off') {
+    const { data: st } = await svc.from('scheduled_posts').select(REEL).eq('account', 'lyfeupfitness').eq('ig_kind', 'story').eq('status', 'published').eq('source_note', 'auto story').gte('published_at', new Date(Date.now() - 3 * 3600e3).toISOString()).order('published_at', { ascending: false }).limit(1)
+    const story = st?.[0] as Reel | undefined
+    if (story?.media_url) {
+      const { data: done, error } = await svc.from('scheduled_posts').select('id').eq('batch_id', story.id).eq('account', 'bf:facebook').limit(1)
+      if (error) throw new Error(error.message)
+      if (!done?.length) {
+        const url = facebookStory(story.media_url)
+        const err = await send(svc, fb, { ...story, media_url: url }, uploader(url, 'lyfe-up-story.jpg')(fb.org), 'story')
+        if (err) errors.push(`Facebook story: ${err}`.slice(0, 200)); else sent++
+      }
     }
   }
   return { apps: channels.map((c) => c.service), sent, errors }

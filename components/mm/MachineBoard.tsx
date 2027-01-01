@@ -389,7 +389,7 @@ function BufferCard() {
         <h2 style={{ margin: 0, fontSize: 18 }}>Other apps (Buffer)</h2>
         <span style={{ color: d.apps.length ? GREEN : GOLD, fontWeight: 700, fontSize: 14 }}>{!d.ready ? 'Key not in Vercel yet' : d.apps.length ? `Connected · ${d.apps.map((a) => a.label).join(', ')}` : 'Nothing connected'}</span>
       </div>
-      <span style={{ color: DIM, fontSize: 13 }}>Every reel that posts to Instagram goes to these apps by itself, each hour.</span>
+      <span style={{ color: DIM, fontSize: 13 }}>Every reel that posts to Instagram goes to these apps by itself, each hour. Daily stories go to Facebook too.</span>
       {d.error && <span role="alert" style={{ color: RED, fontSize: 14 }}>{d.error}</span>}
       {d.apps.length > 0 && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {d.apps.map((a) => <button key={a.app} style={{ ...goldBtn, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => send(a.app, a.label)}>{busy === a.app ? 'Sending…' : `Post latest to ${a.label}`}</button>)}

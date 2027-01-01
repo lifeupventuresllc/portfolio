@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const account = req.nextUrl.searchParams.get('account') || 'lyfeupfitness'
   const { data, error } = await svc.from('scheduled_posts')
     .select('id, ig_kind, pillar, keyword, caption, media_url, media_type, scheduled_at, status, error_message, published_at')
-    .eq('account', account).gte('scheduled_at', new Date(Date.now() - 3 * 864e5).toISOString())
+    .eq('account', account).neq('status', 'draft').gte('scheduled_at', new Date(Date.now() - 3 * 864e5).toISOString())
     .order('scheduled_at').limit(200)
   if (error) return NextResponse.json({ ready: false, posts: [] })
   return NextResponse.json({ ready: true, posts: data })
@@ -71,6 +71,10 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action === 'delete') {
+    // An auto story keeps its row (as a draft), or the hourly run would just add it back.
+    const { data: kept, error: keepErr } = await svc.from('scheduled_posts').update({ status: 'draft' }).eq('id', String(body.id || '')).eq('status', 'scheduled').eq('source_note', 'auto story').select('id')
+    if (keepErr) return NextResponse.json({ error: keepErr.message }, { status: 500 })
+    if (kept?.length) return NextResponse.json({ ok: true })
     const { error } = await svc.from('scheduled_posts').delete().eq('id', String(body.id || '')).eq('status', 'scheduled')
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })

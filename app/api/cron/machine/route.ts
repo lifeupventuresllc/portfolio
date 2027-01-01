@@ -6,6 +6,7 @@ import { nextOpenSlot, refillQueue } from '@/lib/mm/content'
 import { readResearch, runResearch } from '@/lib/mm/research'
 import { capHashtags } from '@/lib/mm/voice'
 import { ttRun } from '@/lib/mm/tiktok'
+import { fillStories } from '@/lib/mm/stories'
 import { bufferReady, bufferRun } from '@/lib/mm/buffer'
 
 export const dynamic = 'force-dynamic'
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
   }
   out.published = published.length; out.failed = failed.length; out.due = (due || []).length; out.accounts = (accts || []).map((a) => a.handle)
 
-  // ---- 1a. Buffer: send each new Instagram reel to the other apps ----
+  // ---- 1a. Buffer: send each new Instagram reel (and story) to the other apps ----
   let bufferHasTikTok = false
   if (bufferReady()) {
     try { const b = await bufferRun(svc); out.buffer = b; bufferHasTikTok = b.apps.includes('tiktok') } catch (e) { out.buffer = { error: String(e).slice(0, 200) } }
@@ -75,6 +76,11 @@ export async function GET(req: NextRequest) {
     try { queued += await refillQueue(svc, String(a.handle), now) } catch { /* next run tries again */ }
   }
   out.queued = queued
+
+  // ---- 1b-2. daily stories: keep the next 24 hours waiting ----
+  for (const a of accts || []) {
+    try { const n = await fillStories(svc, String(a.handle), now); if (n) out.stories = n } catch (e) { out.stories = { error: String(e).slice(0, 200) } }
+  }
 
   // ---- 1c. weekly research (Mondays, LA time): top niche posts → 5 new ideas ----
   if (new Date().toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short' }) === 'Mon' && Date.now() - started < 90e3) {

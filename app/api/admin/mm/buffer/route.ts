@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { checkAdmin } from '@/lib/admin'
-import { appName, bufferChannels, bufferCheck, bufferReady, bufferTest } from '@/lib/mm/buffer'
+import { appName, bufferCheck, bufferReady, bufferTest, refreshChannels } from '@/lib/mm/buffer'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -14,10 +14,10 @@ export async function GET() {
   let apps: { app: string; label: string; name: string }[] = [], error: string | null = null
   try {
     await bufferCheck(svc)
-    apps = (await bufferChannels()).map((c) => ({ app: c.service, label: appName(`bf:${c.service}`), name: c.name }))
+    apps = (await refreshChannels(svc)).map((c) => ({ app: c.service, label: appName(`bf:${c.service}`), name: c.name }))
   } catch (e) { error = e instanceof Error ? e.message : 'Buffer did not answer' }
-  const { data: posts } = await svc.from('scheduled_posts').select('id, account, caption, status, error_message, scheduled_at, published_at').like('account', 'bf:%').order('created_at', { ascending: false }).limit(8)
-  return NextResponse.json({ ready: true, apps, error, posts: (posts || []).map((p) => ({ ...p, label: appName(p.account) })) })
+  const { data: posts } = await svc.from('scheduled_posts').select('id, account, ig_kind, caption, status, error_message, scheduled_at, published_at').like('account', 'bf:%').order('created_at', { ascending: false }).limit(8)
+  return NextResponse.json({ ready: true, apps, error, posts: (posts || []).map((p) => ({ ...p, label: appName(p.account), caption: p.ig_kind === 'story' ? 'Story' : p.caption })) })
 }
 
 export async function POST(req: NextRequest) {

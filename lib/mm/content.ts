@@ -12,10 +12,11 @@ export const KINDS_FOR: Record<Account, ('reel' | 'feed' | 'story')[]> = {
 }
 
 // Posting times, Los Angeles time.
+export const STORY_SLOTS = ['05:00', '09:00', '15:00', '18:00'] // 8 AM, noon, 6 PM, 9 PM Eastern
 const SLOTS: Record<'reel' | 'feed' | 'story', string[]> = {
   reel: ['11:30', '17:30'],
   feed: ['11:30', '17:30'],
-  story: ['08:30', '12:30', '16:00', '19:00', '21:00'],
+  story: STORY_SLOTS,
 }
 
 export const PILLARS = ['workout', 'meal', 'myth', 'result', 'bts'] as const
