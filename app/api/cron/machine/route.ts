@@ -6,6 +6,8 @@ import { nextOpenSlot, refillQueue } from '@/lib/mm/content'
 import { readResearch, runResearch } from '@/lib/mm/research'
 import { capHashtags } from '@/lib/mm/voice'
 import { ttRun } from '@/lib/mm/tiktok'
+import { weeklyRun } from '@/lib/mm/report'
+import { sendWeeklyReport } from '@/lib/email'
 import { fillStories } from '@/lib/mm/stories'
 import { bufferReady, bufferRun } from '@/lib/mm/buffer'
 
@@ -81,6 +83,9 @@ export async function GET(req: NextRequest) {
   for (const a of accts || []) {
     try { const n = await fillStories(svc, String(a.handle), now); if (n) out.stories = n } catch (e) { out.stories = { error: String(e).slice(0, 200) } }
   }
+
+  // ---- 1b-3. Monday morning: Asa's weekly report ----
+  if (Date.now() - started < 200e3) try { const r = await weeklyRun(svc, now, sendWeeklyReport); if (r) out.report = r } catch (e) { out.report = { error: String(e).slice(0, 200) } }
 
   // ---- 1c. weekly research (Mondays, LA time): top niche posts → 5 new ideas ----
   if (new Date().toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short' }) === 'Mon' && Date.now() - started < 90e3) {

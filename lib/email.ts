@@ -1,6 +1,7 @@
 import { Resend } from 'resend'
 import fs from 'fs'
 import path from 'path'
+import { reportHtml, type Report } from '@/lib/mm/report'
 
 // Lazy — constructing at module scope throws immediately when
 // RESEND_API_KEY is unset (e.g. Preview deploys without it configured),
@@ -33,6 +34,20 @@ const UNSUB_HEADERS = {
   'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
 }
 const FOOTER = `<p style="color:#cccccc; font-size:10px; margin-top:24px; border-top:1px solid #eeeeee; padding-top:12px;">You received this because you have an account at asaluke.io. To unsubscribe, reply with "unsubscribe" or email info.lifeupventures@gmail.com.</p>`
+
+// Asa's Monday report. Returns what went wrong, or null when it was sent.
+export async function sendWeeklyReport(r: Report): Promise<string | null> {
+  const p = r.people
+  const text = p ? `${p.came} came in, ${p.started} got started, ${p.joined} joined.` : 'Your week is ready.'
+  try {
+    const { error } = await resend().emails.send({
+      from: `Lyfe Up Fitness <${FROM_EMAIL}>`, to: REPLY_TO, subject: `Your week: ${text}`,
+      text: `${text}\n\nSee it: https://www.asaluke.io/admin/report`,
+      html: `${reportHtml(r)}<p style="text-align:center;font-family:Arial,sans-serif;font-size:14px"><a href="https://www.asaluke.io/admin/report">Open it on my admin page</a></p>`,
+    })
+    return error ? error.message : null
+  } catch (e) { return e instanceof Error ? e.message : 'email did not send' }
+}
 
 export async function sendPurchaseConfirmation(email: string, productName: string, amount: number) {
   const dollars = (amount / 100).toFixed(2)

@@ -195,7 +195,7 @@ export default function AdminHome({ data }: { data: HomeData }) {
             )}
           </section>
         </div>
-        <footer className={s.foot}><Link href="/admin/old">Old admin page</Link><Link href="/plan">Open the app</Link></footer>
+        <footer className={s.foot}><Link href="/admin/report">Weekly report</Link><Link href="/admin/old">Old admin page</Link><Link href="/plan">Open the app</Link></footer>
       </div>
 
       <dialog ref={dlg} className={s.dlg} aria-labelledby="admin-panel-title" onClick={(e) => { if (e.target === dlg.current) close() }}>
